@@ -22,21 +22,26 @@ public class Inseminacion {
     private LocalDate fechaInseminacion;
 
     @Column(nullable = false)
-    private String horario; // MAÑANA / TARDE
+    private String horario;
 
     @Column(nullable = false)
-    private String encargado; // Trabajador responsable
+    private String encargado;
 
     @Column(nullable = false)
-    private String tipoSemen; // ej. 337 / Materno
+    private String tipoSemen;
 
-    private Integer numeroCiclo; // Ciclo 1, 2, 3... de la cerda
+    private Integer numeroCiclo;
+
+    @Column(name = "exitoso")
+    private Boolean exitoso;
+
+    @Column(name = "recelos_validados")
+    private Integer recelosValidados = 0;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "cerda_id", nullable = false)
     private Cerda cerda;
 
-    // Métodos de cálculo de fechas de la máquina de estados biológica
     public LocalDate getFechaRecelo1() {
         return fechaInseminacion.plusDays(19);
     }

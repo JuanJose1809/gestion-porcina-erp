@@ -9,12 +9,14 @@ import lombok.Setter;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-
 @Entity
 @Table(name = "banda")
-@Getter @Setter
-@NoArgsConstructor @AllArgsConstructor
+@Getter
+@Setter
+@NoArgsConstructor
+@AllArgsConstructor
 public class Banda {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -28,6 +30,6 @@ public class Banda {
     @Column(name = "costo_total_acumulado")
     private BigDecimal costoTotalAcumulado;
 
-    @Column(name = "estado",  nullable = false, length = 30)
+    @Column(name = "estado", nullable = false, length = 30)
     private String estado;
 }

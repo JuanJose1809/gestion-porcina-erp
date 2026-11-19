@@ -3,18 +3,16 @@ package com.finca.gestionfinca.Service;
 import com.finca.gestionfinca.Dto.PartoRequestDTO;
 import com.finca.gestionfinca.Dto.PartoResponseDTO;
 import com.finca.gestionfinca.Exception.ResourceNotFoundException;
-import com.finca.gestionfinca.Model.Banda;
-import com.finca.gestionfinca.Model.Cerda;
-import com.finca.gestionfinca.Model.EstadoCerda;
-import com.finca.gestionfinca.Model.Parto;
-import com.finca.gestionfinca.Repository.BandaRepository;
-import com.finca.gestionfinca.Repository.CerdaRepository;
-import com.finca.gestionfinca.Repository.PartoRepository;
+import com.finca.gestionfinca.Model.*;
+import com.finca.gestionfinca.Repository.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.List;
 
 @Slf4j
@@ -25,54 +23,147 @@ public class PartoService {
     private final PartoRepository partoRepository;
     private final CerdaRepository cerdaRepository;
     private final BandaRepository bandaRepository;
+    private final LoteLechonesRepository loteLechonesRepository;
+    private final LechonRepository lechonRepository;
+    private final InseminacionRepository inseminacionRepository;
 
     @Transactional
     public PartoResponseDTO registrarParto(PartoRequestDTO request) {
-        log.info("Iniciando registro de parto para la cerda: {}", request.serialCerda());
-
         Cerda cerda = cerdaRepository.findBySerial(request.serialCerda())
                 .orElseThrow(() -> new ResourceNotFoundException("No se encontró la cerda con serial: " + request.serialCerda()));
 
         Banda banda = bandaRepository.findById(request.bandaId())
                 .orElseThrow(() -> new ResourceNotFoundException("No se encontró la banda con ID: " + request.bandaId()));
 
-        // 1. Validación de máquina de estados
         if (cerda.getEstado() != EstadoCerda.GESTACION && cerda.getEstado() != EstadoCerda.INSEMINADA) {
-            log.warn("Intento inválido de parto para cerda en estado: {}", cerda.getEstado());
-            throw new IllegalStateException("La cerda debe estar en GESTACION o INSEMINADA para parir.");
+            throw new IllegalStateException("La cerda debe estar en GESTACIÓN o INSEMINADA para registrar parto.");
         }
 
-        // 2. Regla de negocio de calidad materna (> 30% de pérdida en camada)
-        int perdidos = request.nacidosMuertos() + request.sacrificados() + request.momias();
-        int totalNacidos = perdidos + request.nacidosVivos();
+        int vivos = request.nacidosVivos() != null ? request.nacidosVivos() : 0;
+        int muertos = request.nacidosMuertos() != null ? request.nacidosMuertos() : 0;
+        int sacrificados = request.sacrificados() != null ? request.sacrificados() : 0;
+        int momias = request.momias() != null ? request.momias() : 0;
+        BigDecimal pesoPromedio = request.pesoPromedioNacimiento() != null ? request.pesoPromedioNacimiento() : BigDecimal.ZERO;
 
-        if (totalNacidos > 0 && ((perdidos * 100.0) / totalNacidos) >= 30.0) {
+        List<PartoRequestDTO.CriaPartoDTO> crias = request.crias();
+        if (crias != null && !crias.isEmpty()) {
+            vivos = 0;
+            muertos = 0;
+            sacrificados = 0;
+            momias = 0;
+            BigDecimal sumaPesos = BigDecimal.ZERO;
+            int conteoPesos = 0;
+
+            for (PartoRequestDTO.CriaPartoDTO cria : crias) {
+                String est = cria.estadoNacimiento() != null ? cria.estadoNacimiento().toUpperCase() : "VIVO";
+                switch (est) {
+                    case "VIVO" -> vivos++;
+                    case "NACIDO_MUERTO" -> muertos++;
+                    case "SACRIFICADO" -> sacrificados++;
+                    case "MOMIA" -> momias++;
+                }
+                if (cria.peso() != null && cria.peso().compareTo(BigDecimal.ZERO) > 0) {
+                    sumaPesos = sumaPesos.add(cria.peso());
+                    conteoPesos++;
+                }
+            }
+            pesoPromedio = conteoPesos > 0
+                    ? sumaPesos.divide(BigDecimal.valueOf(conteoPesos), 2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+        }
+
+        int perdidos = muertos + sacrificados;
+        if (perdidos >= 3) {
             cerda.setCalidad("BAJA_CALIDAD");
-            cerda.setMotivoBajaCalidad("Pérdida superior al 30% en parto: " + request.nacidosMuertos()
-                    + " muertos, " + request.sacrificados() + " sacrificados y " + request.momias() + " momias.");
-            log.warn("Cerda {} marcada como BAJA_CALIDAD por alta mortalidad en parto.", cerda.getSerial());
+            cerda.setMotivoBajaCalidad("Parto con " + perdidos + " pérdidas (muertos + sacrificados)");
         }
 
-        // 3. Actualizar transición de estado biológico de la madre
         cerda.setEstado(EstadoCerda.LACTANCIA);
         cerda.setBanda(banda);
         cerdaRepository.save(cerda);
 
-        // 4. Instanciar y poblar la entidad Parto
+        List<Inseminacion> historial = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial());
+        if (!historial.isEmpty() && historial.get(0).getExitoso() == null) {
+            historial.get(0).setExitoso(true);
+            inseminacionRepository.save(historial.get(0));
+        }
+
         Parto parto = new Parto();
         parto.setCerda(cerda);
         parto.setBanda(banda);
         parto.setFechaPartoReal(request.fechaPartoReal());
-        parto.setNacidosVivos(request.nacidosVivos());
-        parto.setNacidosMuertos(request.nacidosMuertos());
-        parto.setSacrificados(request.sacrificados());
-        parto.setMomias(request.momias());
-        parto.setPesoPromedioNacimiento(request.pesoPromedioNacimiento());
+        parto.setNacidosVivos(vivos);
+        parto.setNacidosMuertos(muertos);
+        parto.setSacrificados(sacrificados);
+        parto.setMomias(momias);
+        parto.setPesoPromedioNacimiento(pesoPromedio);
         parto.setObservaciones(request.observaciones());
 
         Parto partoGuardado = partoRepository.save(parto);
-        log.info("Parto ID {} registrado exitosamente. Próximo destete estimado: {}",
-                partoGuardado.getId(), partoGuardado.getFechaDesteteEstimado());
+
+        // Automatización de Lote por Banda
+        LoteLechones loteAbierto = loteLechonesRepository.findByBandaId(banda.getId()).stream()
+                .filter(l -> !"CERRADO".equalsIgnoreCase(l.getEstado()))
+                .findFirst()
+                .orElse(null);
+
+        if (loteAbierto == null) {
+            int maxLote = loteLechonesRepository.findAll().stream()
+                    .map(LoteLechones::getSerialLote)
+                    .filter(s -> s != null && s.toLowerCase().startsWith("lote "))
+                    .map(s -> s.substring(5).trim())
+                    .filter(n -> n.matches("\\d+"))
+                    .mapToInt(Integer::parseInt)
+                    .max()
+                    .orElse(0);
+
+            loteAbierto = new LoteLechones();
+            loteAbierto.setBanda(banda);
+            loteAbierto.setSerialLote("Lote " + (maxLote + 1));
+            loteAbierto.setCorralUbicacion("En Parideras (" + banda.getNombreBanda() + ")");
+            loteAbierto.setCantidadCerdosActual(vivos);
+            loteAbierto.setCostoTotalLote(BigDecimal.ZERO);
+            loteAbierto.setCostoPorCerdo(BigDecimal.ZERO);
+            loteAbierto.setEstado("ABIERTO");
+        } else {
+            int nuevaCantidad = loteAbierto.getCantidadCerdosActual() + vivos;
+            loteAbierto.setCantidadCerdosActual(nuevaCantidad);
+            if (nuevaCantidad > 0 && loteAbierto.getCostoTotalLote() != null) {
+                loteAbierto.setCostoPorCerdo(
+                        loteAbierto.getCostoTotalLote().divide(BigDecimal.valueOf(nuevaCantidad), 2, RoundingMode.HALF_UP)
+                );
+            }
+        }
+
+        long cerdasPendientesEnBanda = cerdaRepository.findAll().stream()
+                .filter(c -> c.getBanda() != null && c.getBanda().getId().equals(banda.getId()))
+                .filter(c -> c.getEstado() == EstadoCerda.INSEMINADA || c.getEstado() == EstadoCerda.GESTACION)
+                .count();
+
+        if (cerdasPendientesEnBanda == 0) {
+            loteAbierto.setEstado("CERRADO");
+        }
+        LoteLechones loteGuardado = loteLechonesRepository.save(loteAbierto);
+
+        // Guardar cada lechón vivo individualmente en el lote
+        if (crias != null && !crias.isEmpty()) {
+            List<Lechon> nuevosLechones = new ArrayList<>();
+            for (PartoRequestDTO.CriaPartoDTO cria : crias) {
+                String est = cria.estadoNacimiento() != null ? cria.estadoNacimiento().toUpperCase() : "VIVO";
+                if ("VIVO".equals(est)) {
+                    Lechon lechon = new Lechon();
+                    lechon.setLote(loteGuardado);
+                    lechon.setParto(partoGuardado);
+                    lechon.setGenero(cria.genero() != null ? cria.genero().toUpperCase() : "MACHO");
+                    lechon.setPesoActual(cria.peso() != null ? cria.peso() : BigDecimal.ONE);
+                    lechon.setEstado("VIVO");
+                    nuevosLechones.add(lechon);
+                }
+            }
+            if (!nuevosLechones.isEmpty()) {
+                lechonRepository.saveAll(nuevosLechones);
+            }
+        }
 
         return mapearADTO(partoGuardado);
     }
@@ -87,7 +178,6 @@ public class PartoService {
 
     private PartoResponseDTO mapearADTO(Parto p) {
         int totalNacidos = p.getNacidosVivos() + p.getNacidosMuertos() + p.getSacrificados() + p.getMomias();
-
         return new PartoResponseDTO(
                 p.getId(),
                 p.getCerda().getSerial(),

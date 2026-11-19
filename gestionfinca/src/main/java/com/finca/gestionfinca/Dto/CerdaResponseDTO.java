@@ -1,8 +1,9 @@
 package com.finca.gestionfinca.Dto;
 
 import com.finca.gestionfinca.Model.EstadoCerda;
+import java.time.LocalDate;
 
-public record CerdaResponseDTO (
+public record CerdaResponseDTO(
         Long id,
         String serial,
         String ubicacion,
@@ -10,5 +11,8 @@ public record CerdaResponseDTO (
         String calidad,
         String motivoBajaCalidad,
         Long bandaId,
-        String nombreBanda
-){}
+        String nombreBanda,
+        LocalDate fechaInicioProducto,
+        LocalDate fechaInicioCalor,
+        Integer recelosValidados
+) {}

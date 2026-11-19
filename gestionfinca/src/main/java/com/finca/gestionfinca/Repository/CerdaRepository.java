@@ -10,4 +10,6 @@ public interface CerdaRepository extends JpaRepository<Cerda, Long> {
     Optional<Cerda> findBySerial(String serial);
 
     boolean existsBySerial(String serial);
+
+    boolean existsByUbicacionIgnoreCase(String ubicacion);
 }

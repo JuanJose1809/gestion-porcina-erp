@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión Porcina ERP</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body id="app-body">
+<datalist id="dl-corrales-con-parideras"></datalist>
+<datalist id="dl-corrales-solo"></datalist>
+<datalist id="dl-parideras-solo"></datalist>
+<datalist id="dl-seriales-cerdas"></datalist>
+
+<!-- Menú Lateral Izquierdo Desplegable -->
+<aside id="sidebar" class="sidebar">
+    <div class="sidebar-header">
+        <h2>🐖 Finca ERP</h2>
+    </div>
+    <nav>
+        <button class="nav-btn" onclick="mostrarSeccion('calendario', this)">📅 Calendario / Horario</button>
+        <button class="nav-btn active" onclick="mostrarSeccion('cerdas', this)">🐖 Cerdas y Bandas</button>
+        <button class="nav-btn" onclick="mostrarSeccion('lotes', this)">🐽 Lotes de Lechones</button>
+        <button class="nav-btn" onclick="mostrarSeccion('estadisticas', this)">📊 Estadísticas</button>
+        <button class="nav-btn" onclick="mostrarSeccion('inventario', this)">📦 Inventario & Consumo</button>
+        <button class="nav-btn" onclick="mostrarSeccion('gastos', this)">💰 Gastos Generales</button>
+    </nav>
+</aside>
+
+<!-- Contenido Principal -->
+<main class="main-content">
+    <header class="topbar">
+        <div style="display:flex; align-items:center; gap:0.8rem;">
+            <button class="btn-toggle-menu" onclick="toggleMenuIzquierdo()" title="Mostrar/Ocultar menú">☰</button>
+            <h1 id="titulo-seccion">Control de Cerdas y Bandas</h1>
+        </div>
+        <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+            <button id="btn-trasladar-cerda" class="btn-secondary" onclick="abrirModalTrasladoGeneral()">🔄 Trasladar Cerda</button>
+            <button id="btn-crear-banda" class="btn-secondary" onclick="crearBandaAutomatica()">+ Crear Banda</button>
+            <button id="btn-accion-principal" class="btn-primary" onclick="abrirModalNuevaCerda()">+ Nueva Cerda</button>
+        </div>
+    </header>
+
+    <!-- Vista 1: Calendario Mensual -->
+    <section id="sec-calendario" class="hidden">
+        <div class="card calendar-controls">
+            <div class="calendar-nav">
+                <button class="btn-secondary" onclick="cambiarMes(-1)">◀ Anterior</button>
+                <h2 id="cal-mes-anio" class="cal-title">NOVIEMBRE 2026</h2>
+                <button class="btn-secondary" onclick="cambiarMes(1)">Siguiente ▶</button>
+            </div>
+            <div class="calendar-filters">
+                <select id="cal-tipo-filtro" onchange="actualizarSelectorCalendario()">
+                    <option value="TODAS">Ver: Todas las Bandas, Lotes y Cerdas</option>
+                    <option value="BANDA">Validar por Banda (Promedio)</option>
+                    <option value="LOTE">Validar por Lote de Lechones</option>
+                    <option value="CERDA">Validar por Cerda Individual</option>
+                </select>
+                <select id="cal-valor-filtro" class="hidden" onchange="renderizarCalendarioMensual()"></select>
+                <select id="cal-cerda-select" class="hidden" onchange="renderizarCalendarioMensual()"></select>
+            </div>
+        </div>
+        <div class="calendar-wrapper">
+            <div class="calendar-weekdays">
+                <div>Domingo</div><div>Lunes</div><div>Martes</div><div>Miércoles</div><div>Jueves</div><div>Viernes</div><div>Sábado</div>
+            </div>
+            <div id="calendar-grid" class="calendar-grid"></div>
+        </div>
+    </section>
+
+    <!-- Vista 2: Cerdas y Bandas -->
+    <section id="sec-cerdas">
+        <div class="top-filter-container">
+            <div class="top-filter-bar">
+                <button type="button" class="btn-filter-toggle" onclick="togglePanelFiltros()">
+                    🔽 Filtros de Búsqueda y Bandas
+                </button>
+                <span id="contador-cerdas" style="font-size:0.9rem; color:#4b5563; font-weight:600;"></span>
+            </div>
+
+            <div id="panel-filtros-desplegable" class="filter-drawer">
+                <div class="filter-row">
+                    <select id="filtro-cerda-select" onchange="seleccionarCerdaFiltro(this.value)">
+                        <option value="">Todas las Cerdas</option>
+                    </select>
+                    <input type="text" id="filtro-serial" list="dl-seriales-cerdas" placeholder="Buscar por serial (ej: marrana 02)..." oninput="aplicarFiltrosCerdas()" autocomplete="off">
+                    <select id="filtro-estado" onchange="aplicarFiltrosCerdas()">
+                        <option value="TODOS">Todos los Estados</option>
+                        <option value="VACIA">VACÍA</option>
+                        <option value="CON_PRODUCTO">CON PRODUCTO</option>
+                        <option value="EN_CALOR">EN CALOR</option>
+                        <option value="INSEMINADA">INSEMINADA</option>
+                        <option value="GESTACION">GESTACIÓN</option>
+                        <option value="LACTANCIA">LACTANCIA</option>
+                    </select>
+                </div>
+                <div class="filter-bandas-row" id="filtro-bandas"></div>
+            </div>
+        </div>
+
+        <div id="grid-cerdas" class="grid-cards"></div>
+    </section>
+
+    <!-- Vista 3: Lotes de Lechones -->
+    <section id="sec-lotes" class="hidden">
+        <div class="card" style="margin-bottom:1.5rem; border-left-color:#1e6f50;">
+            <h3>🐽 Lotes Automáticos por Banda</h3>
+            <p style="font-size:0.9rem; color:#4b5563;">
+                Los lotes se crean automáticamente (<strong>Lote 1</strong>, <strong>Lote 2</strong>...) cuando pare la primera cerda de una banda, acumulan los lechones vivos de cada parto y se <strong>cierran automáticamente</strong> cuando todas las cerdas de la banda hayan parido.
+            </p>
+        </div>
+        <div id="lista-lotes" class="grid-cards"></div>
+    </section>
+
+    <!-- Vista 4: Estadísticas (Por Bandas, Por Lotes y Por Cerda) -->
+    <section id="sec-estadisticas" class="hidden">
+        <div class="card" style="margin-bottom:1.5rem; border-left-color:#7c3aed;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+                <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+                    <button type="button" id="tab-est-bandas" class="btn-primary" onclick="cambiarModoEstadistica('BANDAS')">🏷️ Por Bandas</button>
+                    <button type="button" id="tab-est-lotes" class="btn-secondary" onclick="cambiarModoEstadistica('LOTES')">🐽 Por Lotes</button>
+                    <button type="button" id="tab-est-cerdas" class="btn-secondary" onclick="cambiarModoEstadistica('CERDAS')">🐖 Por Cerda</button>
+                </div>
+
+                <div id="selector-est-bandas" style="display:flex; gap:0.5rem; flex:1; max-width:420px;">
+                    <select id="est-select-banda" onchange="cargarEstadisticasPorBanda()" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;"></select>
+                </div>
+
+                <div id="selector-est-lotes" class="hidden" style="display:flex; gap:0.5rem; flex:1; max-width:420px;">
+                    <select id="est-select-lote" onchange="cargarEstadisticasPorLote()" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;"></select>
+                </div>
+
+                <div id="selector-est-cerdas" class="hidden" style="display:flex; gap:0.5rem; flex:1; max-width:520px;">
+                    <input type="text" id="est-input-cerda" list="dl-seriales-cerdas" placeholder="Escriba o pegue serial (Ej: MARRANA-01)..." oninput="buscarCerdaEstadisticasPorTexto(this.value)" autocomplete="off" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;">
+                    <select id="est-select-cerda" onchange="cargarEstadisticasPorCerda()" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;"></select>
+                </div>
+            </div>
+        </div>
+
+        <div id="resultado-estadisticas"></div>
+    </section>
+
+    <!-- Vista 5: Inventario & Simulador ERP -->
+    <section id="sec-inventario" class="hidden">
+        <div class="card" style="margin-bottom: 1.5rem; border-left-color: #2563eb;">
+            <h3>➕ Agregar Producto al Inventario</h3>
+            <form id="form-nuevo-inventario" class="form-inline">
+                <input type="text" id="inv-nombre" placeholder="Nombre (Ej: Semen 337 / Vacuna Parvo)" required>
+                <select id="inv-tipo" required>
+                    <option value="CONCENTRADO">CONCENTRADO</option>
+                    <option value="VACUNA">VACUNA</option>
+                    <option value="MEDICAMENTO">MEDICAMENTO</option>
+                    <option value="SEMEN">SEMEN</option>
+                </select>
+                <input type="number" step="0.01" id="inv-cantidad" placeholder="Cantidad inicial" required>
+                <select id="inv-unidad" required>
+                    <option value="KG">KG</option>
+                    <option value="BULTO">BULTO</option>
+                    <option value="DOSIS">DOSIS</option>
+                    <option value="ML">ML</option>
+                </select>
+                <input type="number" step="0.01" id="inv-precio" placeholder="Precio Unitario ($)" required>
+                <button type="submit" class="btn-primary">Guardar Insumo</button>
+            </form>
+        </div>
+
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <h3>Simulador y Consumo de Insumos por Banda</h3>
+            <form id="form-consumo" class="form-inline">
+                <select id="consumo-bandaId" required><option value="">Seleccione Banda...</option></select>
+                <select id="consumo-inventarioId" required><option value="">Seleccione Producto...</option></select>
+                <input type="number" step="0.01" id="consumo-cantidad" placeholder="Cantidad a usar" required>
+                <input type="text" id="consumo-proceso" placeholder="Proceso (Ej: Vacuna Parvo)">
+                <button type="button" class="btn-secondary" onclick="simularConsumo()">Simular Stock</button>
+                <button type="submit" class="btn-primary">Aplicar Consumo</button>
+            </form>
+            <p id="resultado-simulacion" style="margin-top: 0.8rem; font-weight: bold;"></p>
+        </div>
+        <div id="lista-inventario" class="grid-cards"></div>
+    </section>
+
+    <!-- Vista 6: Gastos Generales -->
+    <section id="sec-gastos" class="hidden">
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <h3>Registrar Gasto Operativo</h3>
+            <form id="form-gasto" class="form-inline">
+                <input type="text" id="gasto-serial" placeholder="Comprobante (Opcional)">
+                <input type="text" id="gasto-descripcion" placeholder="Descripción (Ej: Nómina / Luz)" required>
+                <input type="number" step="0.01" id="gasto-valor" placeholder="Valor ($)" required>
+                <input type="date" id="gasto-fecha" required>
+                <button type="submit" class="btn-primary">Guardar Gasto</button>
+            </form>
+        </div>
+        <div class="card" style="margin-bottom: 1.5rem;">
+            <h3>Filtrar Gastos por Rango de Fechas</h3>
+            <div class="form-inline">
+                <input type="date" id="filtro-gasto-inicio">
+                <input type="date" id="filtro-gasto-fin">
+                <button type="button" class="btn-secondary" onclick="filtrarGastos()">Consultar Rango</button>
+            </div>
+        </div>
+        <div id="lista-gastos" class="grid-cards"></div>
+    </section>
+</main>
+
+<!-- Modal Nueva Cerda (Dinámico por Estado) -->
+<div id="modal-cerda" class="modal hidden">
+    <div class="modal-content" style="max-width:540px; max-height:90vh; overflow-y:auto;">
+        <h3>Registrar Nueva Cerda</h3>
+        <form id="form-cerda">
+            <input type="text" id="serial" placeholder="Serial (Ej: MARRANA-03)" required>
+            <input type="text" id="ubicacion" list="dl-corrales-con-parideras" placeholder="Escriba o elija Corral / Paridera libre..." required autocomplete="off">
+            <select id="estado" onchange="actualizarCamposDinamicosNuevaCerda()">
+                <option value="VACIA">VACÍA</option>
+                <option value="CON_PRODUCTO">CON PRODUCTO</option>
+                <option value="EN_CALOR">EN CALOR</option>
+                <option value="INSEMINADA">INSEMINADA</option>
+                <option value="GESTACION">GESTACIÓN</option>
+                <option value="LACTANCIA">LACTANCIA</option>
+            </select>
+            <select id="bandaId" required>
+                <option value="">Seleccione una Banda...</option>
+            </select>
+
+            <!-- Sub-formulario: CON_PRODUCTO -->
+            <div id="nc-box-producto" class="hidden" style="display:flex; flex-direction:column; gap:0.5rem; border-top:1px solid var(--border); padding-top:0.6rem;">
+                <label style="font-size:0.85rem; font-weight:600;">Fecha de inicio del producto oral:</label>
+                <input type="date" id="nc-fecha-producto">
+            </div>
+
+            <!-- Sub-formulario: EN_CALOR -->
+            <div id="nc-box-calor" class="hidden" style="display:flex; flex-direction:column; gap:0.5rem; border-top:1px solid var(--border); padding-top:0.6rem;">
+                <label style="font-size:0.85rem; font-weight:600;">Fecha en que entró en calor:</label>
+                <input type="date" id="nc-fecha-calor">
+            </div>
+
+            <!-- Sub-formulario: INSEMINADA / GESTACION -->
+            <div id="nc-box-inseminacion" class="hidden" style="display:flex; flex-direction:column; gap:0.5rem; border-top:1px solid var(--border); padding-top:0.6rem;">
+                <label style="font-size:0.85rem; font-weight:600;">Fecha de Inseminación:</label>
+                <input type="date" id="nc-ins-fecha" onchange="mostrarEstimadoParto('nc-ins-fecha', 'nc-estimado-parto')">
+                <div id="nc-estimado-parto" style="background:#ecfdf5; border:1px solid #10b981; color:#065f46; padding:0.5rem 0.7rem; border-radius:6px; font-size:0.85rem; font-weight:600;"></div>
+                <select id="nc-ins-horario">
+                    <option value="MAÑANA">MAÑANA</option>
+                    <option value="TARDE">TARDE</option>
+                </select>
+                <input type="text" id="nc-ins-encargado" placeholder="Trabajador responsable">
+                <select id="nc-ins-semen">
+                    <option value="337">Semen 337</option>
+                    <option value="Materno">Semen Materno</option>
+                </select>
+                <input type="hidden" id="nc-ins-ciclo" value="1">
+                <div id="nc-gestacion-recelo-box" class="hidden" style="display:flex; flex-direction:column; gap:0.4rem;">
+                    <label style="font-size:0.85rem; font-weight:600;">Recelos ya validados:</label>
+                    <select id="nc-recelos-validados">
+                        <option value="1">1 Recelo Validado (Día 19)</option>
+                        <option value="2">2 Recelos Validados (Día 39)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Sub-formulario: LACTANCIA (Parto por Cría) -->
+            <div id="nc-box-parto" class="hidden" style="display:flex; flex-direction:column; gap:0.5rem; border-top:1px solid var(--border); padding-top:0.6rem;">
+                <label style="font-size:0.85rem; font-weight:600;">Fecha Real del Parto:</label>
+                <input type="date" id="nc-parto-fecha">
+                <label style="font-size:0.85rem; font-weight:600;">Cantidad Total de Hijos Nacidos:</label>
+                <input type="number" id="nc-parto-total-hijos" min="1" max="30" placeholder="Escriba cantidad de hijos (Ej: 12)" oninput="generarFormulariosCrias('nc-parto-total-hijos', 'nc-parto-crias-container')">
+                <div id="nc-parto-crias-container" style="display:flex; flex-direction:column; gap:0.6rem; max-height:240px; overflow-y:auto;"></div>
+                <input type="text" id="nc-parto-obs" placeholder="Observaciones del parto (Opcional)">
+            </div>
+
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-cerda')">Cancelar</button>
+                <button type="submit" class="btn-primary">Guardar Cerda</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Traslado General de Cerda (desde barra superior) -->
+<div id="modal-traslado-general" class="modal hidden">
+    <div class="modal-content">
+        <h3>🔄 Trasladar Cerda</h3>
+        <form id="form-traslado-general">
+            <label style="font-size:0.85rem; font-weight:600;">Seleccione la Cerda:</label>
+            <select id="tg-serial" required></select>
+
+            <label style="font-size:0.85rem; font-weight:600;">¿Qué traslado desea realizar?</label>
+            <select id="tg-tipo" onchange="toggleCamposTrasladoGeneral()" required>
+                <option value="JAULA">🏠 Traslado de Jaula / Corral</option>
+                <option value="BANDA">🏷️ Traslado de Banda</option>
+            </select>
+
+            <div id="tg-box-jaula" style="display:flex; flex-direction:column; gap:0.4rem;">
+                <label style="font-size:0.85rem; font-weight:600;">Nueva Jaula / Corral o Paridera libre:</label>
+                <input type="text" id="tg-nueva-jaula" list="dl-corrales-con-parideras" placeholder="Ej: CORRAL 5 o PARIDERA 2..." autocomplete="off">
+            </div>
+
+            <div id="tg-box-banda" class="hidden" style="display:flex; flex-direction:column; gap:0.4rem;">
+                <label style="font-size:0.85rem; font-weight:600;">Nueva Banda de destino:</label>
+                <select id="tg-nueva-banda"></select>
+            </div>
+
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-traslado-general')">Cancelar</button>
+                <button type="submit" class="btn-primary">Confirmar Traslado</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Fecha de Producto -->
+<div id="modal-producto" class="modal hidden">
+    <div class="modal-content">
+        <h3 id="prod-modal-titulo">Aplicar Producto Oral</h3>
+        <form id="form-producto">
+            <input type="text" id="prod-serial" readonly style="background:#f3f4f6;">
+            <input type="hidden" id="prod-accion">
+            <label id="prod-fecha-label" style="font-size:0.85rem; font-weight:600;">Fecha:</label>
+            <input type="date" id="prod-fecha" required>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-producto')">Cancelar</button>
+                <button type="submit" class="btn-primary">Confirmar Fecha</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Inseminación -->
+<div id="modal-inseminacion" class="modal hidden">
+    <div class="modal-content">
+        <h3>Registrar Inseminación</h3>
+        <form id="form-inseminacion">
+            <input type="text" id="ins-serial" readonly style="background:#f3f4f6;">
+            <input type="date" id="ins-fecha" onchange="mostrarEstimadoParto('ins-fecha', 'ins-estimado-parto')" required>
+            <div id="ins-estimado-parto" style="background:#ecfdf5; border:1px solid #10b981; color:#065f46; padding:0.5rem 0.7rem; border-radius:6px; font-size:0.85rem; font-weight:600;"></div>
+            <select id="ins-horario" required>
+                <option value="MAÑANA">MAÑANA</option>
+                <option value="TARDE">TARDE</option>
+            </select>
+            <input type="text" id="ins-encargado" placeholder="Trabajador responsable" required>
+            <select id="ins-semen" required>
+                <option value="337">Semen 337</option>
+                <option value="Materno">Semen Materno</option>
+            </select>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-inseminacion')">Cancelar</button>
+                <button type="submit" class="btn-primary">Confirmar Inseminación</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Recelo (Recelo 1 y Recelo 2) -->
+<div id="modal-recelo" class="modal hidden">
+    <div class="modal-content">
+        <h3 id="recelo-titulo">Validar Recelo 1 (Día 19)</h3>
+        <form id="form-recelo">
+            <input type="text" id="recelo-serial" readonly style="background:#f3f4f6;">
+            <label style="font-size:0.85rem; font-weight:600;">Resultado del Recelo:</label>
+            <select id="recelo-resultado" onchange="toggleSelectorNuevaBandaRecelo()" required>
+                <option value="SI">✅ Quedó Preñada (Continuar Gestación)</option>
+                <option value="NO">❌ No quedó / Repitió Calor (Pasar a VACÍA y cambiar Banda)</option>
+            </select>
+            <div id="recelo-cambio-banda-box" class="hidden" style="display:flex; flex-direction:column; gap:0.4rem;">
+                <label style="font-size:0.85rem; font-weight:600;">Seleccione la nueva Banda para esta cerda:</label>
+                <select id="recelo-nueva-banda"></select>
+            </div>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-recelo')">Cancelar</button>
+                <button type="submit" class="btn-primary">Guardar Recelo</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Traslado a Paridera (Día 110) -->
+<div id="modal-traslado" class="modal hidden">
+    <div class="modal-content">
+        <h3>Trasladar Cerda a Paridera (Día 110)</h3>
+        <form id="form-traslado">
+            <input type="text" id="traslado-serial" readonly style="background:#f3f4f6;">
+            <label style="font-size:0.85rem; font-weight:600;">Seleccione o escriba Paridera Libre (1 - 40):</label>
+            <input type="text" id="traslado-paridera" list="dl-parideras-solo" placeholder="Ej: PARIDERA 1 o escriba 1..." required autocomplete="off">
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-traslado')">Cancelar</button>
+                <button type="submit" class="btn-primary">Confirmar Traslado</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Parto Individual por Cada Hijo -->
+<div id="modal-parto" class="modal hidden">
+    <div class="modal-content" style="max-width:560px; max-height:90vh; overflow-y:auto;">
+        <h3>🐖 Registrar Parto por Cría</h3>
+        <form id="form-parto">
+            <input type="text" id="parto-serial" readonly style="background:#f3f4f6;">
+            <input type="hidden" id="parto-bandaId">
+            <label style="font-size:0.85rem; font-weight:600;">Fecha Real del Parto:</label>
+            <input type="date" id="parto-fecha" required>
+
+            <label style="font-size:0.85rem; font-weight:600;">Cantidad Total de Hijos Nacidos:</label>
+            <input type="number" id="parto-total-hijos" min="1" max="30" placeholder="Escriba cantidad de hijos (Ej: 12)" oninput="generarFormulariosCrias('parto-total-hijos', 'parto-crias-container')" required>
+
+            <div id="parto-crias-container" style="display:flex; flex-direction:column; gap:0.6rem; max-height:320px; overflow-y:auto; padding-right:0.2rem;"></div>
+
+            <input type="text" id="parto-obs" placeholder="Observaciones (Opcional)">
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-parto')">Cancelar</button>
+                <button type="submit" class="btn-primary">Confirmar Parto y Guardar Crías</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Destete -->
+<div id="modal-destete" class="modal hidden">
+    <div class="modal-content">
+        <h3>Destetar Cerda y Asignar Corral</h3>
+        <form id="form-destete">
+            <input type="text" id="destete-serial" readonly style="background:#f3f4f6;">
+            <label style="font-size:0.85rem; font-weight:600;">Seleccione o escriba Corral Libre para la Madre:</label>
+            <input type="text" id="destete-corral" list="dl-corrales-solo" placeholder="Ej: CORRAL 2 o escriba 2..." required autocomplete="off">
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-destete')">Cancelar</button>
+                <button type="submit" class="btn-primary">Confirmar Destete</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Aplicar Cuido / Proceso a Lote (Banda) -->
+<div id="modal-cuido-lote" class="modal hidden">
+    <div class="modal-content">
+        <h3>Aplicar Cuido / Proceso al Lote</h3>
+        <form id="form-cuido-lote">
+            <input type="text" id="cuido-lote-info" readonly style="background:#f3f4f6;">
+            <input type="hidden" id="cuido-bandaId">
+            <label style="font-size:0.85rem; font-weight:600;">Etapa / Proceso del Lote:</label>
+            <select id="cuido-proceso" required>
+                <option value="Día 1: Aplicación DHA">Día 1: Aplicación DHA</option>
+                <option value="Día 7: Concentrado F1">Día 7: Concentrado F1</option>
+                <option value="Día 12: Vacuna Parvo">Día 12: Vacuna Parvo</option>
+                <option value="Día 19: Micoplasma + Circovirus + Glasser + Chapetas">Día 19: Vacunas + Chapetas</option>
+                <option value="Día 21: Destete con Antibiótico">Día 21: Destete con Antibiótico</option>
+                <option value="Alimentación / Cuido de Crecimiento">Alimentación / Cuido de Crecimiento</option>
+            </select>
+            <label style="font-size:0.85rem; font-weight:600;">Producto del Inventario:</label>
+            <select id="cuido-inventarioId" required></select>
+            <input type="number" step="0.01" id="cuido-cantidad" placeholder="Cantidad a aplicar al lote" required>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-cuido-lote')">Cancelar</button>
+                <button type="submit" class="btn-primary">Aplicar y Sumar al Costo</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Registrar Baja de Lechón en Lote -->
+<div id="modal-baja-lechon" class="modal hidden">
+    <div class="modal-content">
+        <h3>➖ Registrar Baja de Lechón en Lote</h3>
+        <form id="form-baja-lechon">
+            <input type="hidden" id="baja-lote-id">
+            <input type="text" id="baja-lote-info" readonly style="background:#f3f4f6;">
+
+            <label style="font-size:0.85rem; font-weight:600;">¿A qué madre pertenecía este lechón?</label>
+            <select id="baja-madre-serial" required></select>
+
+            <label style="font-size:0.85rem; font-weight:600;">¿La muerte fue culpa de la madre? (Ej: aplastado, agresividad)</label>
+            <select id="baja-culpa-madre" required>
+                <option value="true">⚠️ SÍ, fue culpa de la madre (Penaliza puntaje maternal)</option>
+                <option value="false">🩺 NO, fue enfermedad / manejo / accidente externo</option>
+            </select>
+
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-baja-lechon')">Cancelar</button>
+                <button type="submit" class="btn-danger" style="margin-top:0;">Confirmar Baja</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

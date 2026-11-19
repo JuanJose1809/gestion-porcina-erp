@@ -38,4 +38,7 @@ public class LoteLechones {
 
     @Column(name = "costo_por_cerdo", nullable = false, precision = 10, scale = 2)
     private BigDecimal costoPorCerdo = BigDecimal.ZERO;
+
+    @Column(name = "estado", length = 20)
+    private String estado = "ABIERTO";
 }

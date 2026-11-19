@@ -20,6 +20,5 @@ public record InseminacionRequestDTO(
         @NotBlank(message = "El tipo de semen es obligatorio")
         String tipoSemen,
 
-        @NotNull(message = "El número de ciclo es obligatorio")
         Integer numeroCiclo
 ) {}

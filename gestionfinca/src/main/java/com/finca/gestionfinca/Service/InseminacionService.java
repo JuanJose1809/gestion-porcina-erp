@@ -37,8 +37,8 @@ public class InseminacionService {
         inseminacion.setHorario(request.horario());
         inseminacion.setEncargado(request.encargado());
         inseminacion.setTipoSemen(request.tipoSemen());
-        inseminacion.setNumeroCiclo(request.numeroCiclo());
-        inseminacion.setCerda(cerda);
+        int cicloCalculado = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial()).size() + 1;
+        inseminacion.setNumeroCiclo(cicloCalculado);        inseminacion.setCerda(cerda);
 
         Inseminacion guardada = inseminacionRepository.save(inseminacion);
 

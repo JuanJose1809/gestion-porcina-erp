@@ -6,6 +6,8 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+import java.time.LocalDate;
+
 @Entity
 @Table(name = "cerda")
 @Getter
@@ -13,6 +15,7 @@ import lombok.Setter;
 @NoArgsConstructor
 @AllArgsConstructor
 public class Cerda {
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -37,5 +40,9 @@ public class Cerda {
     @JoinColumn(name = "banda_id")
     private Banda banda;
 
+    @Column(name = "fecha_inicio_producto")
+    private LocalDate fechaInicioProducto;
 
+    @Column(name = "fecha_inicio_calor")
+    private LocalDate fechaInicioCalor;
 }
