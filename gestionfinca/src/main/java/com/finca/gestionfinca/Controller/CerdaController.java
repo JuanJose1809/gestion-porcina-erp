@@ -2,7 +2,9 @@ package com.finca.gestionfinca.Controller;
 
 import com.finca.gestionfinca.Dto.CerdaRequestDTO;
 import com.finca.gestionfinca.Dto.CerdaResponseDTO;
+import com.finca.gestionfinca.Dto.RegistroCerdaCompletoDTO;
 import com.finca.gestionfinca.Service.CerdaService;
+import com.finca.gestionfinca.Service.RegistroCerdaService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -19,6 +21,7 @@ import java.util.List;
 public class CerdaController {
 
     private final CerdaService cerdaService;
+    private final RegistroCerdaService registroCerdaService;
 
     @GetMapping
     public ResponseEntity<List<CerdaResponseDTO>> obtenerTodas() {
@@ -33,6 +36,12 @@ public class CerdaController {
     @PostMapping
     public ResponseEntity<CerdaResponseDTO> registrarCerda(@Valid @RequestBody CerdaRequestDTO request) {
         return new ResponseEntity<>(cerdaService.registrarCerda(request), HttpStatus.CREATED);
+    }
+
+    /** Registra una cerda nueva en su estado actual (con inseminación, recelos o parto) en una sola operación. */
+    @PostMapping("/registro-completo")
+    public ResponseEntity<CerdaResponseDTO> registrarCerdaCompleta(@Valid @RequestBody RegistroCerdaCompletoDTO request) {
+        return new ResponseEntity<>(registroCerdaService.registrar(request), HttpStatus.CREATED);
     }
 
     @PutMapping("/{serial}")
@@ -90,9 +99,29 @@ public class CerdaController {
         return ResponseEntity.ok(cerdaService.destetarCerda(serial, nuevoCorral));
     }
 
+    // ===== PAPELERA =====
+
+    /** "Eliminar" manda la cerda a la papelera. Se borra de verdad a los 15 días si nadie la restaura. */
     @DeleteMapping("/{serial}")
-    public ResponseEntity<Void> eliminarCerda(@PathVariable String serial) {
-        cerdaService.eliminarCerda(serial);
+    public ResponseEntity<CerdaResponseDTO> enviarAPapelera(@PathVariable String serial) {
+        return ResponseEntity.ok(cerdaService.enviarAPapelera(serial));
+    }
+
+    @GetMapping("/papelera")
+    public ResponseEntity<List<CerdaResponseDTO>> listarPapelera() {
+        return ResponseEntity.ok(cerdaService.listarPapelera());
+    }
+
+    @PutMapping("/{serial}/restaurar")
+    public ResponseEntity<CerdaResponseDTO> restaurar(
+            @PathVariable String serial,
+            @RequestParam(required = false) String nuevaUbicacion) {
+        return ResponseEntity.ok(cerdaService.restaurarCerda(serial, nuevaUbicacion));
+    }
+
+    @DeleteMapping("/{serial}/definitivo")
+    public ResponseEntity<Void> eliminarDefinitivamente(@PathVariable String serial) {
+        cerdaService.eliminarDefinitivamente(serial);
         return ResponseEntity.noContent().build();
     }
 }

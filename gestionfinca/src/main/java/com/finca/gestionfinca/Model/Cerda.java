@@ -45,4 +45,16 @@ public class Cerda {
 
     @Column(name = "fecha_inicio_calor")
     private LocalDate fechaInicioCalor;
+
+    // Papelera: si tiene fecha, la cerda está "eliminada" y se borra de verdad a los 15 días.
+    @Column(name = "fecha_eliminacion")
+    private LocalDate fechaEliminacion;
+
+    // Lechones que murieron por culpa de la madre (aplastados, mordidos...).
+    @Column(name = "lechones_muertos_por_madre")
+    private Integer lechonesMuertosPorMadre = 0;
+
+    public boolean estaEnPapelera() {
+        return fechaEliminacion != null;
+    }
 }

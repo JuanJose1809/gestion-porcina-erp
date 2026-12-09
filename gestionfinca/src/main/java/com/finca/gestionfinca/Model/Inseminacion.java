@@ -5,6 +5,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Entity
@@ -31,6 +32,9 @@ public class Inseminacion {
     private String tipoSemen;
 
     private Integer numeroCiclo;
+
+    @Column(name = "costo_inseminacion", precision = 12, scale = 2)
+    private BigDecimal costoInseminacion;
 
     @Column(name = "exitoso")
     private Boolean exitoso;

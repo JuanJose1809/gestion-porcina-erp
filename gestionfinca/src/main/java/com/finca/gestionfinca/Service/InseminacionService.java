@@ -2,7 +2,6 @@ package com.finca.gestionfinca.Service;
 
 import com.finca.gestionfinca.Dto.InseminacionRequestDTO;
 import com.finca.gestionfinca.Dto.InseminacionResponseDTO;
-import com.finca.gestionfinca.Exception.ResourceNotFoundException;
 import com.finca.gestionfinca.Model.Cerda;
 import com.finca.gestionfinca.Model.EstadoCerda;
 import com.finca.gestionfinca.Model.Inseminacion;
@@ -13,41 +12,54 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class InseminacionService {
 
+    /** Estados desde los que se puede inseminar. */
+    private static final Set<EstadoCerda> ESTADOS_INSEMINABLES = Set.of(EstadoCerda.EN_CALOR, EstadoCerda.VACIA);
+
     private final InseminacionRepository inseminacionRepository;
     private final CerdaRepository cerdaRepository;
+    private final CerdaService cerdaService;
 
     @Transactional
     public InseminacionResponseDTO registrarInseminacion(InseminacionRequestDTO request) {
-        // 1. Buscar la cerda por su serial
-        Cerda cerda = cerdaRepository.findBySerial(request.serialCerda())
-                .orElseThrow(() -> new ResourceNotFoundException("No se encontró la cerda con serial: " + request.serialCerda()));
+        Cerda cerda = cerdaService.buscarActiva(request.serialCerda());
 
-        // 2. Actualizar la máquina de estados de la cerda
+        // Antes se podía inseminar una cerda en gestación o lactancia por error.
+        if (!ESTADOS_INSEMINABLES.contains(cerda.getEstado())) {
+            throw new IllegalStateException("No se puede inseminar la cerda " + cerda.getSerial()
+                    + " porque está en estado " + cerda.getEstado() + ". Debe estar EN CALOR o VACÍA.");
+        }
+
+        List<Inseminacion> historial = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial());
+        if (!historial.isEmpty() && request.fechaInseminacion().isBefore(historial.get(0).getFechaInseminacion())) {
+            throw new IllegalArgumentException("La fecha de inseminación no puede ser anterior a la última registrada ("
+                    + historial.get(0).getFechaInseminacion() + ").");
+        }
+
         cerda.setEstado(EstadoCerda.INSEMINADA);
         cerdaRepository.save(cerda);
 
-        // 3. Crear y mapear la nueva Inseminacion
         Inseminacion inseminacion = new Inseminacion();
         inseminacion.setFechaInseminacion(request.fechaInseminacion());
-        inseminacion.setHorario(request.horario());
-        inseminacion.setEncargado(request.encargado());
-        inseminacion.setTipoSemen(request.tipoSemen());
-        int cicloCalculado = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial()).size() + 1;
-        inseminacion.setNumeroCiclo(cicloCalculado);        inseminacion.setCerda(cerda);
+        inseminacion.setHorario(request.horario().trim().toUpperCase());
+        inseminacion.setEncargado(request.encargado().trim());
+        inseminacion.setTipoSemen(request.tipoSemen().trim());
+        inseminacion.setCostoInseminacion(request.costoInseminacion());
+        inseminacion.setNumeroCiclo(historial.size() + 1);
+        inseminacion.setRecelosValidados(0);
+        inseminacion.setCerda(cerda);
 
-        Inseminacion guardada = inseminacionRepository.save(inseminacion);
-
-        return mapearADTO(guardada);
+        return mapearADTO(inseminacionRepository.save(inseminacion));
     }
 
     @Transactional(readOnly = true)
     public List<InseminacionResponseDTO> obtenerHistorialPorCerda(String serial) {
-        return inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(serial)
+        return inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(serial.trim().toUpperCase())
                 .stream()
                 .map(this::mapearADTO)
                 .toList();
@@ -62,6 +74,7 @@ public class InseminacionService {
                 i.getEncargado(),
                 i.getTipoSemen(),
                 i.getNumeroCiclo(),
+                i.getCostoInseminacion(),
                 i.getFechaRecelo1(),
                 i.getFechaRecelo2(),
                 i.getFechaVacunaGlasser(),

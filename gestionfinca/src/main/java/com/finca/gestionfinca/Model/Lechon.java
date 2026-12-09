@@ -31,7 +31,7 @@ public class Lechon {
     @Column(nullable = false, length = 10)
     private String genero; // MACHO, HEMBRA
 
-    @Column(name = "peso_actual", nullable = false, precision = 5, scale = 2)
+    @Column(name = "peso_actual", nullable = false, precision = 8, scale = 2)
     private BigDecimal pesoActual;
 
     @Column(nullable = false, length = 30)

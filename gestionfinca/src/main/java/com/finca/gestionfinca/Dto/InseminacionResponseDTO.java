@@ -1,5 +1,6 @@
 package com.finca.gestionfinca.Dto;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 
 public record InseminacionResponseDTO(
@@ -10,6 +11,7 @@ public record InseminacionResponseDTO(
         String encargado,
         String tipoSemen,
         Integer numeroCiclo,
+        BigDecimal costoInseminacion,
 
         // Fechas automáticas del ciclo biológico
         LocalDate fechaRecelo1,

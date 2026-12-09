@@ -35,6 +35,7 @@ public class CalendarioService {
 
         for (Inseminacion ins : inseminaciones) {
             if (ins.getCerda() == null || ins.getCerda().getBanda() == null) continue;
+            if (ins.getCerda().estaEnPapelera()) continue; // las cerdas en la papelera no salen en el calendario
             Long bandaId = ins.getCerda().getBanda().getId();
 
             if (filtroBandas != null && !filtroBandas.contains(bandaId)) continue;
@@ -97,6 +98,7 @@ public class CalendarioService {
 
         Map<Long, List<Parto>> partosPorBanda = partos.stream()
                 .filter(p -> p.getBanda() != null)
+                .filter(p -> p.getCerda() == null || !p.getCerda().estaEnPapelera())
                 .filter(p -> filtroBandas == null || filtroBandas.contains(p.getBanda().getId()))
                 .collect(Collectors.groupingBy(p -> p.getBanda().getId()));
 

@@ -40,6 +40,9 @@ public class GastoGeneralService {
 
     @Transactional(readOnly = true)
     public List<GastoGeneral> filtrarPorFechas(LocalDate inicio, LocalDate fin) {
+        if (inicio.isAfter(fin)) {
+            throw new IllegalArgumentException("La fecha de inicio no puede ser posterior a la fecha final.");
+        }
         return gastoRepository.findByFechaGastoBetweenOrderByFechaGastoDesc(inicio, fin);
     }
 }

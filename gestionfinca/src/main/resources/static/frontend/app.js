@@ -1,4 +1,29 @@
-const API_URL = "http://localhost:8080/api";
+// El frontend lo sirve el mismo Spring Boot, así que la API está en la misma dirección.
+// Funciona igual en tu PC (http://localhost:8080) y desplegado en internet.
+const API_URL = "/api";
+
+// Si la sesión vence (401), cualquier petición manda a la pantalla de inicio de sesión.
+const fetchOriginal = window.fetch.bind(window);
+window.fetch = async (...args) => {
+    const respuesta = await fetchOriginal(...args);
+    if (respuesta.status === 401) {
+        window.location.replace("/frontend/login.html");
+        // Promesa que nunca termina: la página ya se está yendo al login.
+        return new Promise(() => {});
+    }
+    return respuesta;
+};
+
+async function cerrarSesion() {
+    const seguro = await confirmar({
+        titulo: "Cerrar sesión",
+        mensaje: "¿Cerrar sesión en este dispositivo?",
+        textoAceptar: "Cerrar sesión"
+    });
+    if (!seguro) return;
+    await fetchOriginal(`${API_URL}/auth/logout`, { method: "POST" });
+    window.location.replace("/frontend/login.html");
+}
 let cerdasGlobales = [];
 let bandasGlobales = [];
 let lotesGlobales = [];
@@ -20,6 +45,17 @@ async function extraerMensajeError(res) {
     } catch {
         return `Error HTTP ${res.status}`;
     }
+}
+
+// Evita que un texto escrito por el usuario (ej. una descripción con < o ") rompa el HTML.
+function esc(texto) {
+    return String(texto ?? "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function formatearDinero(valor) {
+    return Number(valor || 0).toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
 }
 
 function normalizarClaveBusqueda(texto) {
@@ -66,8 +102,14 @@ function mostrarEstimadoParto(inputFechaId, contenedorId) {
 // ==========================================
 // 1. MENÚ DESPLEGABLE Y NAVEGACIÓN
 // ==========================================
+function esPantallaPequena() {
+    return window.matchMedia("(max-width: 768px)").matches;
+}
+
 function toggleMenuIzquierdo() {
-    document.getElementById("app-body").classList.toggle("menu-colapsado");
+    const body = document.getElementById("app-body");
+    // En celular el menú se superpone; en computador se colapsa a un lado.
+    body.classList.toggle(esPantallaPequena() ? "menu-abierto-movil" : "menu-colapsado");
 }
 
 function togglePanelFiltros() {
@@ -78,7 +120,7 @@ function mostrarSeccion(seccion, botonClick) {
     document.querySelectorAll(".nav-btn").forEach(btn => btn.classList.remove("active"));
     if (botonClick) botonClick.classList.add("active");
 
-    const secciones = ["calendario", "cerdas", "lotes", "estadisticas", "inventario", "gastos"];
+    const secciones = ["calendario", "cerdas", "lotes", "estadisticas", "inventario", "gastos", "papelera"];
     secciones.forEach(s => document.getElementById(`sec-${s}`).classList.toggle("hidden", s !== seccion));
 
     const esCerdas = seccion === "cerdas";
@@ -92,7 +134,8 @@ function mostrarSeccion(seccion, botonClick) {
         lotes: "Lotes de Lechones, Cuido y Procesos",
         estadisticas: "Estadísticas por Bandas, Lotes y Cerda",
         inventario: "Inventario y Simulador de Consumo",
-        gastos: "Control de Gastos Operativos"
+        gastos: "Control de Gastos Operativos",
+        papelera: "Papelera de Cerdas"
     };
     document.getElementById("titulo-seccion").textContent = titulos[seccion];
 
@@ -103,6 +146,10 @@ function mostrarSeccion(seccion, botonClick) {
         cambiarModoEstadistica("BANDAS");
     }
     if (seccion === "inventario") cargarInventario();
+    if (seccion === "papelera") cargarPapelera();
+
+    // En el celular, el menú se cierra solo después de elegir una sección.
+    document.getElementById("app-body").classList.remove("menu-abierto-movil");
 }
 
 function irAEstadisticasCerda(serial) {
@@ -170,12 +217,12 @@ async function crearBandaAutomatica() {
     try {
         const res = await fetch(`${API_URL}/bandas`, { method: "POST" });
         if (!res.ok) {
-            alert(`Error creando banda: ${await extraerMensajeError(res)}`);
+            notificar(`Error creando banda: ${await extraerMensajeError(res)}`);
             return;
         }
         const nueva = await res.json();
         await cargarBandas();
-        alert(`✅ ${nueva.nombreBanda} creada automáticamente.`);
+        notificar(`✅ ${nueva.nombreBanda} creada automáticamente.`);
     } catch (error) {
         console.error("Error creando banda:", error);
     }
@@ -316,7 +363,7 @@ function normalizarYValidarCorral(valorCrudo, permitirParideras = false) {
     const esParideraValida = permitirParideras && matchParidera && Number(matchParidera[1]) >= 1 && Number(matchParidera[1]) <= 40;
 
     if (!esCorralValido && !esParideraValida) {
-        alert(permitirParideras
+        notificar(permitirParideras
             ? "⚠️ Ubicación inválida. Escriba o elija entre CORRAL 1..200 o PARIDERA 1..40."
             : "⚠️ Corral inválido. Escriba o elija entre CORRAL 1 y CORRAL 200.");
         return null;
@@ -324,7 +371,7 @@ function normalizarYValidarCorral(valorCrudo, permitirParideras = false) {
 
     const ocupados = obtenerSetUbicacionesOcupadas();
     if (ocupados.has(val) || ocupados.has(val.replace(/\s+/g, ""))) {
-        alert(`⛔ ${val} ya se encuentra ocupado. Por favor elija otro.`);
+        notificar(`⛔ ${val} ya se encuentra ocupado. Por favor elija otro.`);
         return null;
     }
     return val;
@@ -337,13 +384,13 @@ function normalizarYValidarParidera(valorCrudo) {
 
     const match = val.match(/^PARIDERA (\d+)$/);
     if (!match || Number(match[1]) < 1 || Number(match[1]) > 40) {
-        alert("⚠️ Paridera inválida. Escriba o elija entre PARIDERA 1 y PARIDERA 40.");
+        notificar("⚠️ Paridera inválida. Escriba o elija entre PARIDERA 1 y PARIDERA 40.");
         return null;
     }
 
     const ocupados = obtenerSetUbicacionesOcupadas();
     if (ocupados.has(val) || ocupados.has(val.replace(/\s+/g, ""))) {
-        alert(`⛔ ${val} ya se encuentra ocupada. Elija otra paridera.`);
+        notificar(`⛔ ${val} ya se encuentra ocupada. Elija otra paridera.`);
         return null;
     }
     return val;
@@ -445,11 +492,11 @@ function renderizarCerdas(lista) {
         contenedor.innerHTML += `
             <div class="card">
                 <div class="card-header-flex">
-                    <h3>${c.serial}</h3>
-                    <button class="btn-delete-icon" onclick="eliminarCerda('${c.serial}')" title="Eliminar cerda">🗑️ Eliminar</button>
+                    <h3>${esc(c.serial)}</h3>
+                    <button class="btn-delete-icon" onclick="eliminarCerda('${c.serial}')" title="Enviar a la papelera">🗑️ Eliminar</button>
                 </div>
-                <p><strong>Ubicación:</strong> ${c.ubicacion}</p>
-                <p><strong>Banda:</strong> ${c.nombreBanda}</p>
+                <p><strong>Ubicación:</strong> ${esc(c.ubicacion)}</p>
+                <p><strong>Banda:</strong> ${esc(c.nombreBanda)}</p>
                 ${infoPartoEstimado}
                 <span class="badge">${c.estado}</span>
                 ${controlesCiclo}
@@ -495,92 +542,65 @@ document.getElementById("form-cerda").addEventListener("submit", async (e) => {
     const estadoElegido = document.getElementById("estado").value;
     const bandaId = Number(document.getElementById("bandaId").value);
     if (!bandaId) {
-        alert("⚠️ Seleccione una Banda.");
+        notificar("⚠️ Seleccione una Banda.");
         return;
     }
 
     if (estadoElegido === "CON_PRODUCTO" && !document.getElementById("nc-fecha-producto").value) {
-        alert("⚠️ Indica la fecha en que empezó a aplicarse el producto.");
+        notificar("⚠️ Indica la fecha en que empezó a aplicarse el producto.");
         return;
     }
     if (estadoElegido === "EN_CALOR" && !document.getElementById("nc-fecha-calor").value) {
-        alert("⚠️ Indica la fecha en que entró en calor.");
+        notificar("⚠️ Indica la fecha en que entró en calor.");
         return;
     }
     if (estadoElegido === "INSEMINADA" || estadoElegido === "GESTACION") {
         if (!document.getElementById("nc-ins-fecha").value || !document.getElementById("nc-ins-encargado").value.trim()) {
-            alert("⚠️ Completa la fecha de inseminación y el trabajador responsable.");
+            notificar("⚠️ Completa la fecha de inseminación y el trabajador responsable.");
             return;
         }
     }
     let datosCriasParto = null;
     if (estadoElegido === "LACTANCIA") {
         if (!document.getElementById("nc-parto-fecha").value) {
-            alert("⚠️ Indica la fecha real del parto.");
+            notificar("⚠️ Indica la fecha real del parto.");
             return;
         }
         datosCriasParto = recolectarCriasDesdeContenedor("nc-parto-crias-container");
         if (!datosCriasParto) {
-            alert("⚠️ Ingresa la cantidad total de hijos y llena el formulario de cada cría.");
+            notificar("⚠️ Ingresa la cantidad total de hijos y llena el formulario de cada cría.");
             return;
         }
     }
 
-    let estadoInicialBD = "VACIA";
-    if (estadoElegido === "INSEMINADA" || estadoElegido === "GESTACION") estadoInicialBD = "EN_CALOR";
-    else if (estadoElegido === "LACTANCIA") estadoInicialBD = "GESTACION";
-
-    const resCrear = await fetch(`${API_URL}/cerdas`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            serial: serial,
-            ubicacion: ubicacionValidada,
-            estado: estadoInicialBD,
-            calidad: "BUENA",
-            motivoBajaCalidad: null,
-            bandaId: bandaId
-        })
-    });
-
-    if (!resCrear.ok) {
-        alert(`Error registrando cerda: ${await extraerMensajeError(resCrear)}`);
-        return;
-    }
+    // Todo se envía en UNA sola petición. Si algo falla, el servidor no guarda nada a medias
+    // (antes eran varias peticiones seguidas y una cerda podía quedar creada sin su inseminación).
+    const payload = {
+        serial: serial,
+        ubicacion: ubicacionValidada,
+        bandaId: bandaId,
+        estadoActual: estadoElegido
+    };
 
     if (estadoElegido === "CON_PRODUCTO") {
-        const fechaProd = document.getElementById("nc-fecha-producto").value;
-        const r = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/iniciar-producto?fecha=${encodeURIComponent(fechaProd)}`, { method: "PUT" });
-        if (!r.ok) alert(`Aviso: ${await extraerMensajeError(r)}`);
+        payload.fechaInicioProducto = document.getElementById("nc-fecha-producto").value;
     } else if (estadoElegido === "EN_CALOR") {
-        const fechaCalor = document.getElementById("nc-fecha-calor").value;
-        await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/iniciar-producto?fecha=${encodeURIComponent(fechaCalor)}`, { method: "PUT" });
-        const r = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/detener-producto?fecha=${encodeURIComponent(fechaCalor)}`, { method: "PUT" });
-        if (!r.ok) alert(`Aviso: ${await extraerMensajeError(r)}`);
+        payload.fechaInicioCalor = document.getElementById("nc-fecha-calor").value;
     } else if (estadoElegido === "INSEMINADA" || estadoElegido === "GESTACION") {
-        const insPayload = {
+        const costoTexto = document.getElementById("nc-ins-costo").value;
+        payload.inseminacion = {
             serialCerda: serial,
             fechaInseminacion: document.getElementById("nc-ins-fecha").value,
             horario: document.getElementById("nc-ins-horario").value,
             encargado: document.getElementById("nc-ins-encargado").value.trim(),
             tipoSemen: document.getElementById("nc-ins-semen").value,
-            numeroCiclo: Number(document.getElementById("nc-ins-ciclo").value) || 1
+            costoInseminacion: costoTexto === "" ? null : Number(costoTexto)
         };
-        const resIns = await fetch(`${API_URL}/inseminaciones`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(insPayload)
-        });
-        if (!resIns.ok) {
-            alert(`Cerda creada, pero falló el registro de inseminación: ${await extraerMensajeError(resIns)}`);
-        } else if (estadoElegido === "GESTACION") {
-            const cantRecelos = Number(document.getElementById("nc-recelos-validados").value) || 1;
-            for (let k = 0; k < cantRecelos; k++) {
-                await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/recelo?quedoPrenada=true`, { method: "PUT" });
-            }
+        if (estadoElegido === "GESTACION") {
+            payload.recelosValidados = Number(document.getElementById("nc-recelos-validados").value) || 1;
         }
     } else if (estadoElegido === "LACTANCIA") {
-        const partoPayload = {
+        payload.parto = {
             serialCerda: serial,
             bandaId: bandaId,
             fechaPartoReal: document.getElementById("nc-parto-fecha").value,
@@ -592,14 +612,16 @@ document.getElementById("form-cerda").addEventListener("submit", async (e) => {
             observaciones: document.getElementById("nc-parto-obs").value.trim(),
             crias: datosCriasParto.crias
         };
-        const resParto = await fetch(`${API_URL}/partos`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(partoPayload)
-        });
-        if (!resParto.ok) {
-            alert(`Cerda creada, pero falló el registro de parto: ${await extraerMensajeError(resParto)}`);
-        }
+    }
+
+    const resRegistro = await fetch(`${API_URL}/cerdas/registro-completo`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    });
+    if (!resRegistro.ok) {
+        notificar(`No se registró la cerda: ${await extraerMensajeError(resRegistro)}`);
+        return;
     }
 
     cerrarModal("modal-cerda");
@@ -613,7 +635,7 @@ document.getElementById("form-cerda").addEventListener("submit", async (e) => {
 // Modal Traslado Jaula / Banda (desde barra superior)
 function abrirModalTrasladoGeneral() {
     if (cerdasGlobales.length === 0) {
-        alert("⚠️ Primero debes registrar al menos una cerda.");
+        notificar("⚠️ Primero debes registrar al menos una cerda.");
         return;
     }
     actualizarDatalistsGlobales();
@@ -643,20 +665,20 @@ document.getElementById("form-traslado-general").addEventListener("submit", asyn
             method: "PUT"
         });
         if (!res.ok) {
-            alert(`Error trasladando de jaula: ${await extraerMensajeError(res)}`);
+            notificar(`Error trasladando de jaula: ${await extraerMensajeError(res)}`);
             return;
         }
     } else {
         const nuevaBandaId = document.getElementById("tg-nueva-banda").value;
         if (!nuevaBandaId) {
-            alert("⚠️ Seleccione la nueva Banda.");
+            notificar("⚠️ Seleccione la nueva Banda.");
             return;
         }
         const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/cambiar-banda?nuevaBandaId=${encodeURIComponent(nuevaBandaId)}`, {
             method: "PUT"
         });
         if (!res.ok) {
-            alert(`Error trasladando de banda: ${await extraerMensajeError(res)}`);
+            notificar(`Error trasladando de banda: ${await extraerMensajeError(res)}`);
             return;
         }
     }
@@ -666,20 +688,103 @@ document.getElementById("form-traslado-general").addEventListener("submit", asyn
 });
 
 async function eliminarCerda(serial) {
-    if (!confirm(`¿Seguro que deseas eliminar la cerda ${serial}? Se eliminará todo su historial y si es la última cerda se reiniciarán los lotes y el calendario.`)) return;
+    const seguro = await confirmar({
+        titulo: `¿Enviar ${serial} a la papelera?`,
+        mensaje: "Podrás restaurarla durante 15 días desde la sección \"Papelera\".\nDespués se borrará definitivamente con todo su historial.",
+        textoAceptar: "Enviar a la papelera",
+        peligro: true
+    });
+    if (!seguro) return;
     const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}`, { method: "DELETE" });
     if (!res.ok) {
-        alert(`No se pudo eliminar: ${await extraerMensajeError(res)}`);
+        notificar(`No se pudo enviar a la papelera: ${await extraerMensajeError(res)}`);
         return;
     }
     await cargarLotesSilencioso();
     await cargarCerdas();
 }
 
+// ==========================================
+// PAPELERA (borrado definitivo automático a los 15 días)
+// ==========================================
+async function cargarPapelera() {
+    const contenedor = document.getElementById("lista-papelera");
+    const res = await fetch(`${API_URL}/cerdas/papelera`);
+    if (!res.ok) {
+        contenedor.innerHTML = `<p>No se pudo cargar la papelera: ${esc(await extraerMensajeError(res))}</p>`;
+        return;
+    }
+    const cerdas = await res.json();
+    if (cerdas.length === 0) {
+        contenedor.innerHTML = "<p>La papelera está vacía.</p>";
+        return;
+    }
+
+    contenedor.innerHTML = cerdas.map(c => {
+        const diasRestantes = Math.max(0, 15 - calcularDiasTranscurridos(c.fechaEliminacion));
+        return `
+            <div class="card" style="border-left-color: var(--danger);">
+                <h3>${esc(c.serial)}</h3>
+                <p><strong>Banda:</strong> ${esc(c.nombreBanda)} · <strong>Estado:</strong> ${esc(c.estado)}</p>
+                <p><strong>Ubicación anterior:</strong> ${esc(c.ubicacion)}</p>
+                <p><strong>Enviada a la papelera:</strong> ${esc(c.fechaEliminacion)}</p>
+                <p style="color:var(--danger); font-weight:700;">Se borra definitivamente en ${diasRestantes} día(s) (${esc(c.fechaBorradoDefinitivo)})</p>
+                <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="restaurarCerda('${c.serial}')">↩️ Restaurar</button>
+                <button class="btn-danger" onclick="eliminarCerdaDefinitivo('${c.serial}')">🗑️ Borrar ya (no se puede deshacer)</button>
+            </div>`;
+    }).join("");
+}
+
+async function restaurarCerda(serial, nuevaUbicacion = null) {
+    let url = `${API_URL}/cerdas/${encodeURIComponent(serial)}/restaurar`;
+    if (nuevaUbicacion) url += `?nuevaUbicacion=${encodeURIComponent(nuevaUbicacion)}`;
+
+    const res = await fetch(url, { method: "PUT" });
+    if (!res.ok) {
+        const mensaje = await extraerMensajeError(res);
+        // Si otra cerda ocupó su corral mientras estaba en la papelera, se pide uno nuevo.
+        if (mensaje.includes("ocupada")) {
+            const otra = await pedirTexto({
+                titulo: "Ubicación ocupada",
+                mensaje: `${mensaje}\n\nEscribe la nueva ubicación para ${serial}:`,
+                placeholder: "Ej: CORRAL 12 o PARIDERA 3",
+                textoAceptar: "Restaurar aquí"
+            });
+            if (otra) await restaurarCerda(serial, otra);
+            return;
+        }
+        notificar(`No se pudo restaurar: ${mensaje}`);
+        return;
+    }
+    notificar(`✅ Cerda ${serial} restaurada.`);
+    await cargarPapelera();
+    await cargarCerdas();
+}
+
+async function eliminarCerdaDefinitivo(serial) {
+    // Un solo cuadro: el botón "Borrar" solo se activa al escribir el serial exacto.
+    const confirmacion = await pedirTexto({
+        titulo: "Borrar definitivamente",
+        mensaje: `Vas a borrar la cerda ${serial} con todas sus inseminaciones, partos y lechones.\nEsto NO se puede deshacer.\n\nPara confirmar, escribe el serial: ${serial}`,
+        placeholder: serial,
+        textoAceptar: "Borrar para siempre",
+        peligro: true,
+        exigirTexto: serial
+    });
+    if (!confirmacion) return;
+    const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/definitivo`, { method: "DELETE" });
+    if (!res.ok) {
+        notificar(`No se pudo borrar: ${await extraerMensajeError(res)}`);
+        return;
+    }
+    await cargarLotesSilencioso();
+    await cargarPapelera();
+}
+
 async function ejecutarAccionDirectaCerda(serial, accion) {
     const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/${accion}`, { method: "PUT" });
     if (!res.ok) {
-        alert(`Error: ${await extraerMensajeError(res)}`);
+        notificar(`Error: ${await extraerMensajeError(res)}`);
         return;
     }
     mostrarTodasLasCerdasEnFiltro();
@@ -712,7 +817,7 @@ document.getElementById("form-producto").addEventListener("submit", async (e) =>
         method: "PUT"
     });
     if (!res.ok) {
-        alert(`Error: ${await extraerMensajeError(res)}`);
+        notificar(`Error: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-producto");
@@ -720,7 +825,10 @@ document.getElementById("form-producto").addEventListener("submit", async (e) =>
     await cargarCerdas();
 });
 
+let numeroReceloActual = 1;
+
 function abrirModalRecelo(serial, numeroRecelo) {
+    numeroReceloActual = numeroRecelo;
     document.getElementById("recelo-titulo").textContent = `Validar Recelo ${numeroRecelo} (${numeroRecelo === 1 ? "Día 19" : "Día 39"})`;
     document.getElementById("recelo-serial").value = serial;
     document.getElementById("recelo-resultado").value = "SI";
@@ -740,8 +848,24 @@ document.getElementById("form-recelo").addEventListener("submit", async (e) => {
     const nuevaBandaId = document.getElementById("recelo-nueva-banda").value;
 
     if (!quedoPrenada && !nuevaBandaId) {
-        alert("⚠️ Seleccione la nueva Banda a la que pasará la cerda vacía.");
+        notificar("⚠️ Seleccione la nueva Banda a la que pasará la cerda vacía.");
         return;
+    }
+
+    // Aviso si todavía no han pasado los días del recelo (19 o 39 desde la inseminación).
+    const cerda = cerdasGlobales.find(c => c.serial === serial);
+    const diasRequeridos = numeroReceloActual === 1 ? 19 : 39;
+    if (cerda && cerda.fechaUltimaInseminacion) {
+        const diasPasados = calcularDiasTranscurridos(cerda.fechaUltimaInseminacion);
+        if (diasPasados < diasRequeridos) {
+            const seguir = await confirmar({
+                titulo: `El recelo ${numeroReceloActual} aún no llega`,
+                mensaje: `Lleva ${diasPasados} día(s) desde la inseminación y el recelo es al día ${diasRequeridos}.\n\n¿Seguro que deseas registrarlo ya?`,
+                textoAceptar: "Sí, continuar",
+                textoCancelar: "Esperar"
+            });
+            if (!seguir) return;
+        }
     }
 
     let url = `${API_URL}/cerdas/${encodeURIComponent(serial)}/recelo?quedoPrenada=${quedoPrenada}`;
@@ -751,7 +875,7 @@ document.getElementById("form-recelo").addEventListener("submit", async (e) => {
 
     const res = await fetch(url, { method: "PUT" });
     if (!res.ok) {
-        alert(`Error: ${await extraerMensajeError(res)}`);
+        notificar(`Error: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-recelo");
@@ -774,7 +898,7 @@ document.getElementById("form-inseminacion").addEventListener("submit", async (e
         horario: document.getElementById("ins-horario").value,
         encargado: document.getElementById("ins-encargado").value.trim(),
         tipoSemen: document.getElementById("ins-semen").value,
-        numeroCiclo: 1
+        costoInseminacion: document.getElementById("ins-costo").value === "" ? null : Number(document.getElementById("ins-costo").value)
     };
     const res = await fetch(`${API_URL}/inseminaciones`, {
         method: "POST",
@@ -782,7 +906,7 @@ document.getElementById("form-inseminacion").addEventListener("submit", async (e
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert(`Error: ${await extraerMensajeError(res)}`);
+        notificar(`Error: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-inseminacion");
@@ -808,7 +932,7 @@ document.getElementById("form-traslado").addEventListener("submit", async (e) =>
         method: "PUT"
     });
     if (!res.ok) {
-        alert(`Error: ${await extraerMensajeError(res)}`);
+        notificar(`Error: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-traslado");
@@ -891,7 +1015,7 @@ document.getElementById("form-parto").addEventListener("submit", async (e) => {
     e.preventDefault();
     const datosCrias = recolectarCriasDesdeContenedor("parto-crias-container");
     if (!datosCrias) {
-        alert("⚠️ Ingresa la cantidad total de hijos para llenar el formulario de cada cría.");
+        notificar("⚠️ Ingresa la cantidad total de hijos para llenar el formulario de cada cría.");
         return;
     }
 
@@ -914,7 +1038,7 @@ document.getElementById("form-parto").addEventListener("submit", async (e) => {
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert(`Error registrando parto: ${await extraerMensajeError(res)}`);
+        notificar(`Error registrando parto: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-parto");
@@ -942,7 +1066,7 @@ document.getElementById("form-destete").addEventListener("submit", async (e) => 
         method: "PUT"
     });
     if (!res.ok) {
-        alert(`Error: ${await extraerMensajeError(res)}`);
+        notificar(`Error: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-destete");
@@ -1043,13 +1167,13 @@ document.getElementById("form-cuido-lote").addEventListener("submit", async (e) 
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert(`Error aplicando cuido/proceso: ${await extraerMensajeError(res)}`);
+        notificar(`Error aplicando cuido/proceso: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-cuido-lote");
     e.target.reset();
     await cargarLotes();
-    alert("✅ Cuido / proceso aplicado al lote y sumado a su costo.");
+    notificar("✅ Cuido / proceso aplicado al lote y sumado a su costo.");
 });
 
 function abrirModalBajaLechon(loteId, serialLote, bandaId) {
@@ -1057,7 +1181,7 @@ function abrirModalBajaLechon(loteId, serialLote, bandaId) {
     const listaMadres = madresBanda.length > 0 ? madresBanda : cerdasGlobales;
 
     if (listaMadres.length === 0) {
-        alert("⚠️ No hay madres registradas para asociar la baja.");
+        notificar("⚠️ No hay madres registradas para asociar la baja.");
         return;
     }
 
@@ -1084,7 +1208,7 @@ document.getElementById("form-baja-lechon").addEventListener("submit", async (e)
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert(`Error registrando baja: ${await extraerMensajeError(res)}`);
+        notificar(`Error registrando baja: ${await extraerMensajeError(res)}`);
         return;
     }
     cerrarModal("modal-baja-lechon");
@@ -1136,17 +1260,24 @@ function buscarCerdaEstadisticasPorTexto(texto) {
     }
 }
 
+// Cada consulta de estadísticas recibe un número. Si llega una respuesta vieja (de una consulta
+// anterior que tardó más), se descarta. Antes, "Ver estadísticas" de una cerda terminaba mostrando
+// la vista general porque esa respuesta llegaba después y sobrescribía la de la cerda.
+let ultimaConsultaEstadisticas = 0;
+
 function destruirGraficasPrevias() {
     if (chartInstancia1) { chartInstancia1.destroy(); chartInstancia1 = null; }
     if (chartInstancia2) { chartInstancia2.destroy(); chartInstancia2 = null; }
 }
 
 async function cargarEstadisticasPorBanda() {
+    const miConsulta = ++ultimaConsultaEstadisticas;
     const valBanda = document.getElementById("est-select-banda").value;
     if (!valBanda || valBanda === "TODAS") {
         const res = await fetch(`${API_URL}/estadisticas/general`);
         if (!res.ok) return;
         const est = await res.json();
+        if (miConsulta !== ultimaConsultaEstadisticas) return;
         destruirGraficasPrevias();
 
         document.getElementById("resultado-estadisticas").innerHTML = `
@@ -1194,6 +1325,7 @@ async function cargarEstadisticasPorBanda() {
     const res = await fetch(`${API_URL}/estadisticas/banda/${valBanda}`);
     if (!res.ok) return;
     const est = await res.json();
+    if (miConsulta !== ultimaConsultaEstadisticas) return;
     destruirGraficasPrevias();
 
     document.getElementById("resultado-estadisticas").innerHTML = `
@@ -1218,6 +1350,7 @@ async function cargarEstadisticasPorBanda() {
 }
 
 async function cargarEstadisticasPorLote() {
+    const miConsulta = ++ultimaConsultaEstadisticas;
     const loteId = Number(document.getElementById("est-select-lote").value);
     if (!loteId) return;
 
@@ -1227,6 +1360,7 @@ async function cargarEstadisticasPorLote() {
     const res = await fetch(`${API_URL}/estadisticas/banda/${lote.bandaId}`);
     if (!res.ok) return;
     const est = await res.json();
+    if (miConsulta !== ultimaConsultaEstadisticas) return;
     destruirGraficasPrevias();
 
     document.getElementById("resultado-estadisticas").innerHTML = `
@@ -1275,12 +1409,14 @@ async function cargarEstadisticasPorLote() {
 }
 
 async function cargarEstadisticasPorCerda() {
+    const miConsulta = ++ultimaConsultaEstadisticas;
     const serial = document.getElementById("est-select-cerda").value;
     if (!serial) return;
 
     const res = await fetch(`${API_URL}/estadisticas/cerda/${encodeURIComponent(serial)}`);
     if (!res.ok) return;
     const est = await res.json();
+    if (miConsulta !== ultimaConsultaEstadisticas) return;
     destruirGraficasPrevias();
 
     document.getElementById("resultado-estadisticas").innerHTML = `
@@ -1309,6 +1445,7 @@ async function cargarEstadisticasPorCerda() {
             <div class="kpi-card"><span>Prom. Vivos / Parto</span><strong>${est.promedioVivosPorParto}</strong></div>
             <div class="kpi-card"><span>Prom. Bajas / Parto</span><strong>${est.promedioBajasPorParto}</strong></div>
             <div class="kpi-card"><span>Peso Prom. Nacer</span><strong>${est.pesoPromedioGeneral} g</strong></div>
+            <div class="kpi-card"><span>Hijos que mató la madre</span><strong>${est.lechonesMuertosPorMadre} (prom. ${est.promedioMuertosPorMadrePorParto} / parto)</strong></div>
         </div>
 
         <div class="charts-grid" style="margin-top:1.5rem;">
@@ -1329,16 +1466,17 @@ async function cargarEstadisticasPorCerda() {
         <div class="table-wrapper" style="max-height: 340px; overflow-y: auto;">
             <h3>💉 Historial de Inseminaciones</h3>
             <table class="erp-table">
-                <thead><tr><th>Fecha</th><th>Jornada</th><th>Responsable</th><th>Semen</th><th>Parto Estimado (Día y Fecha)</th><th>Resultado</th></tr></thead>
+                <thead><tr><th>Fecha</th><th>Jornada</th><th>Responsable</th><th>Semen</th><th>Costo</th><th>Parto Estimado (Día y Fecha)</th><th>Resultado</th></tr></thead>
                 <tbody>
                     ${est.historialInseminaciones.length === 0
-                        ? `<tr><td colspan="6">Sin inseminaciones registradas.</td></tr>`
+                        ? `<tr><td colspan="7">Sin inseminaciones registradas.</td></tr>`
                         : est.historialInseminaciones.map(i => `
                             <tr>
                                 <td>${i.fechaInseminacion}</td>
                                 <td>${i.horario}</td>
-                                <td>${i.encargado}</td>
-                                <td>${i.tipoSemen}</td>
+                                <td>${esc(i.encargado)}</td>
+                                <td>${esc(i.tipoSemen)}</td>
+                                <td>${i.costoInseminacion != null ? formatearDinero(i.costoInseminacion) : "-"}</td>
                                 <td><strong>${formatearFechaConDiaSemana(i.fechaPartoEstimado)}</strong></td>
                                 <td>${i.estadoResultado}</td>
                             </tr>`).join("")}
@@ -1361,7 +1499,7 @@ async function cargarEstadisticasPorCerda() {
                                 <td>${p.sacrificados}</td>
                                 <td>${p.momias}</td>
                                 <td>${p.pesoPromedioNacimiento} g</td>
-                                <td>${p.observaciones}</td>
+                                <td>${esc(p.observaciones)}</td>
                             </tr>`).join("")}
                 </tbody>
             </table>
@@ -1560,12 +1698,12 @@ document.getElementById("form-nuevo-inventario").addEventListener("submit", asyn
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert(`Error guardando producto: ${await extraerMensajeError(res)}`);
+        notificar(`Error guardando producto: ${await extraerMensajeError(res)}`);
         return;
     }
     e.target.reset();
     await cargarInventario();
-    alert("✅ Producto registrado en el inventario.");
+    notificar("✅ Producto registrado en el inventario.");
 });
 
 async function simularConsumo() {
@@ -1574,7 +1712,7 @@ async function simularConsumo() {
     const etiqueta = document.getElementById("resultado-simulacion");
 
     if (!inventarioId || !cantidad) {
-        alert("⚠️ Seleccione un producto e ingrese una cantidad.");
+        notificar("⚠️ Seleccione un producto e ingrese una cantidad.");
         return;
     }
 
@@ -1605,13 +1743,36 @@ document.getElementById("form-consumo").addEventListener("submit", async (e) => 
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert(`Error aplicando consumo: ${await extraerMensajeError(res)}`);
+        notificar(`Error aplicando consumo: ${await extraerMensajeError(res)}`);
         return;
     }
     document.getElementById("resultado-simulacion").textContent = "✅ Consumo aplicado y prorrateado a la banda.";
     e.target.reset();
     await cargarInventario();
 });
+
+let gastosFiltrados = [];
+let gastoEditandoId = null;
+
+function editarGasto(id) {
+    const g = gastosFiltrados.find(x => x.id === id);
+    if (!g) return;
+    gastoEditandoId = id;
+    document.getElementById("gasto-serial").value = g.serialComprobante || "";
+    document.getElementById("gasto-descripcion").value = g.descripcion;
+    document.getElementById("gasto-valor").value = g.valor;
+    document.getElementById("gasto-fecha").value = g.fechaGasto;
+    document.getElementById("btn-guardar-gasto").textContent = "Guardar Cambios";
+    document.getElementById("btn-cancelar-edicion-gasto").classList.remove("hidden");
+    document.getElementById("form-gasto").scrollIntoView({ behavior: "smooth" });
+}
+
+function cancelarEdicionGasto() {
+    gastoEditandoId = null;
+    document.getElementById("form-gasto").reset();
+    document.getElementById("btn-guardar-gasto").textContent = "Guardar Gasto";
+    document.getElementById("btn-cancelar-edicion-gasto").classList.add("hidden");
+}
 
 document.getElementById("form-gasto").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -1621,50 +1782,66 @@ document.getElementById("form-gasto").addEventListener("submit", async (e) => {
         valor: Number(document.getElementById("gasto-valor").value),
         fechaGasto: document.getElementById("gasto-fecha").value
     };
-    const res = await fetch(`${API_URL}/gastos`, {
-        method: "POST",
+    const editando = gastoEditandoId !== null;
+    const res = await fetch(editando ? `${API_URL}/gastos/${gastoEditandoId}` : `${API_URL}/gastos`, {
+        method: editando ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
     });
     if (!res.ok) {
-        alert(`Error registrando gasto: ${await extraerMensajeError(res)}`);
+        notificar(`Error guardando gasto: ${await extraerMensajeError(res)}`);
         return;
     }
-    e.target.reset();
-    alert("✅ Gasto operativo registrado correctamente.");
+    cancelarEdicionGasto();
+    notificar(editando ? "✅ Gasto modificado correctamente." : "✅ Gasto operativo registrado correctamente.");
+    // Si hay un rango consultado, se refresca para ver el cambio.
+    if (document.getElementById("filtro-gasto-inicio").value && document.getElementById("filtro-gasto-fin").value) {
+        await filtrarGastos();
+    }
 });
+
+function seleccionarMesGastos() {
+    const mes = document.getElementById("filtro-gasto-mes").value; // formato AAAA-MM
+    if (!mes) return;
+    const [anio, numMes] = mes.split("-").map(Number);
+    const ultimoDia = new Date(anio, numMes, 0).getDate();
+    document.getElementById("filtro-gasto-inicio").value = `${mes}-01`;
+    document.getElementById("filtro-gasto-fin").value = `${mes}-${String(ultimoDia).padStart(2, "0")}`;
+    filtrarGastos();
+}
 
 async function filtrarGastos() {
     const inicio = document.getElementById("filtro-gasto-inicio").value;
     const fin = document.getElementById("filtro-gasto-fin").value;
     if (!inicio || !fin) {
-        alert("⚠️ Seleccione fecha de inicio y fecha de fin.");
+        notificar("⚠️ Seleccione fecha de inicio y fecha de fin.");
         return;
     }
 
     const res = await fetch(`${API_URL}/gastos/filtrar?inicio=${encodeURIComponent(inicio)}&fin=${encodeURIComponent(fin)}`);
     if (!res.ok) {
-        alert(`Error consultando gastos: ${await extraerMensajeError(res)}`);
+        notificar(`Error consultando gastos: ${await extraerMensajeError(res)}`);
         return;
     }
-    const gastos = await res.json();
+    gastosFiltrados = await res.json();
     const contenedor = document.getElementById("lista-gastos");
-    contenedor.innerHTML = "";
+    const total = gastosFiltrados.reduce((suma, g) => suma + Number(g.valor || 0), 0);
+    document.getElementById("total-gastos").textContent =
+        `Total del ${inicio} al ${fin}: ${formatearDinero(total)} (${gastosFiltrados.length} gasto(s))`;
 
-    if (gastos.length === 0) {
+    if (gastosFiltrados.length === 0) {
         contenedor.innerHTML = "<p>No se encontraron gastos en ese rango de fechas.</p>";
         return;
     }
 
-    gastos.forEach(g => {
-        contenedor.innerHTML += `
-            <div class="card">
-                <h3>$${g.valor}</h3>
-                <p><strong>Concepto:</strong> ${g.descripcion}</p>
-                <p><strong>Fecha:</strong> ${g.fechaGasto}</p>
-                <p><strong>Comprobante:</strong> ${g.serialComprobante || "N/A"}</p>
-            </div>`;
-    });
+    contenedor.innerHTML = gastosFiltrados.map(g => `
+        <div class="card">
+            <h3>${formatearDinero(g.valor)}</h3>
+            <p><strong>Concepto:</strong> ${esc(g.descripcion)}</p>
+            <p><strong>Fecha:</strong> ${esc(g.fechaGasto)}</p>
+            <p><strong>Comprobante:</strong> ${esc(g.serialComprobante || "N/A")}</p>
+            <button class="btn-secondary" style="width:100%; margin-top:0.5rem;" onclick="editarGasto(${g.id})">✏️ Modificar</button>
+        </div>`).join("");
 }
 
 function cerrarModal(idModal) {

@@ -10,4 +10,6 @@ public interface PartoRepository extends JpaRepository<Parto, Long> {
     List<Parto> findByCerdaSerialOrderByFechaPartoRealDesc(String serial);
 
     List<Parto> findByBandaIdOrderByFechaPartoRealDesc(Long bandaId);
+
+    boolean existsByBandaId(Long bandaId);
 }

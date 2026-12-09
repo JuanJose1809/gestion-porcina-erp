@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -26,17 +27,25 @@ public class PartoService {
     private final LoteLechonesRepository loteLechonesRepository;
     private final LechonRepository lechonRepository;
     private final InseminacionRepository inseminacionRepository;
+    private final CerdaService cerdaService;
 
     @Transactional
     public PartoResponseDTO registrarParto(PartoRequestDTO request) {
-        Cerda cerda = cerdaRepository.findBySerial(request.serialCerda())
-                .orElseThrow(() -> new ResourceNotFoundException("No se encontró la cerda con serial: " + request.serialCerda()));
+        Cerda cerda = cerdaService.buscarActiva(request.serialCerda());
 
         Banda banda = bandaRepository.findById(request.bandaId())
                 .orElseThrow(() -> new ResourceNotFoundException("No se encontró la banda con ID: " + request.bandaId()));
 
         if (cerda.getEstado() != EstadoCerda.GESTACION && cerda.getEstado() != EstadoCerda.INSEMINADA) {
             throw new IllegalStateException("La cerda debe estar en GESTACIÓN o INSEMINADA para registrar parto.");
+        }
+        if (request.fechaPartoReal().isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException("La fecha del parto no puede ser futura.");
+        }
+        List<Inseminacion> historialPrevio = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial());
+        if (!historialPrevio.isEmpty() && request.fechaPartoReal().isBefore(historialPrevio.get(0).getFechaInseminacion())) {
+            throw new IllegalArgumentException("La fecha del parto no puede ser anterior a la inseminación ("
+                    + historialPrevio.get(0).getFechaInseminacion() + ").");
         }
 
         int vivos = request.nacidosVivos() != null ? request.nacidosVivos() : 0;
@@ -135,8 +144,7 @@ public class PartoService {
             }
         }
 
-        long cerdasPendientesEnBanda = cerdaRepository.findAll().stream()
-                .filter(c -> c.getBanda() != null && c.getBanda().getId().equals(banda.getId()))
+        long cerdasPendientesEnBanda = cerdaRepository.findByBandaIdAndFechaEliminacionIsNull(banda.getId()).stream()
                 .filter(c -> c.getEstado() == EstadoCerda.INSEMINADA || c.getEstado() == EstadoCerda.GESTACION)
                 .count();
 

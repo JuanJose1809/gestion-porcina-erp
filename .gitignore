@@ -1,0 +1,7 @@
+# Configuración del IDE (cada quien tiene la suya)
+.idea/
+*.iml
+
+# Variables de entorno con contraseñas: NUNCA se suben
+.env
+*.env

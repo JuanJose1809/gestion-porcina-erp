@@ -22,6 +22,7 @@ public record EstadisticaCerdaDTO(
         int totalNacidosMuertos,
         int totalSacrificados,
         int totalMomias,
+        int lechonesMuertosPorMadre,
         // Porcentajes
         BigDecimal porcentajeEfectividadInseminacion,
         BigDecimal porcentajeSupervivencia,
@@ -31,6 +32,7 @@ public record EstadisticaCerdaDTO(
         BigDecimal promedioVivosPorParto,
         BigDecimal promedioBajasPorParto,
         BigDecimal pesoPromedioGeneral,
+        BigDecimal promedioMuertosPorMadrePorParto,
         // Historiales
         List<ItemInseminacionDTO> historialInseminaciones,
         List<ItemPartoDTO> historialPartos
@@ -40,6 +42,7 @@ public record EstadisticaCerdaDTO(
             String horario,
             String encargado,
             String tipoSemen,
+            BigDecimal costoInseminacion,
             LocalDate fechaPartoEstimado,
             String estadoResultado
     ) {}

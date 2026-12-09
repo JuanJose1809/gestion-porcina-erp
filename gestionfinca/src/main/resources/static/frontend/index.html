@@ -25,6 +25,8 @@
         <button class="nav-btn" onclick="mostrarSeccion('estadisticas', this)">📊 Estadísticas</button>
         <button class="nav-btn" onclick="mostrarSeccion('inventario', this)">📦 Inventario & Consumo</button>
         <button class="nav-btn" onclick="mostrarSeccion('gastos', this)">💰 Gastos Generales</button>
+        <button class="nav-btn" onclick="mostrarSeccion('papelera', this)">🗑️ Papelera</button>
+        <button class="nav-btn btn-cerrar-sesion" onclick="cerrarSesion()">🚪 Cerrar sesión</button>
     </nav>
 </aside>
 
@@ -187,20 +189,36 @@
             <form id="form-gasto" class="form-inline">
                 <input type="text" id="gasto-serial" placeholder="Comprobante (Opcional)">
                 <input type="text" id="gasto-descripcion" placeholder="Descripción (Ej: Nómina / Luz)" required>
-                <input type="number" step="0.01" id="gasto-valor" placeholder="Valor ($)" required>
+                <input type="number" step="0.01" min="0.01" id="gasto-valor" placeholder="Valor ($)" required>
                 <input type="date" id="gasto-fecha" required>
-                <button type="submit" class="btn-primary">Guardar Gasto</button>
+                <button type="submit" id="btn-guardar-gasto" class="btn-primary">Guardar Gasto</button>
+                <button type="button" id="btn-cancelar-edicion-gasto" class="btn-secondary hidden" onclick="cancelarEdicionGasto()">Cancelar edición</button>
             </form>
         </div>
         <div class="card" style="margin-bottom: 1.5rem;">
-            <h3>Filtrar Gastos por Rango de Fechas</h3>
+            <h3>Consultar Gastos</h3>
             <div class="form-inline">
+                <label style="align-self:center; font-weight:600;">Por mes:</label>
+                <input type="month" id="filtro-gasto-mes" onchange="seleccionarMesGastos()">
+            </div>
+            <div class="form-inline">
+                <label style="align-self:center; font-weight:600;">O por rango:</label>
                 <input type="date" id="filtro-gasto-inicio">
                 <input type="date" id="filtro-gasto-fin">
                 <button type="button" class="btn-secondary" onclick="filtrarGastos()">Consultar Rango</button>
             </div>
         </div>
+        <h3 id="total-gastos" style="margin-bottom:1rem; color:var(--primary);"></h3>
         <div id="lista-gastos" class="grid-cards"></div>
+    </section>
+
+    <!-- Vista 7: Papelera -->
+    <section id="sec-papelera" class="hidden">
+        <div class="card" style="margin-bottom:1.5rem; border-left-color: var(--danger);">
+            <p>Las cerdas eliminadas quedan aquí <strong>15 días</strong>. Puedes restaurarlas en ese tiempo.
+               Pasados los 15 días se borran definitivamente con todo su historial.</p>
+        </div>
+        <div id="lista-papelera" class="grid-cards"></div>
     </section>
 </main>
 
@@ -249,7 +267,7 @@
                     <option value="337">Semen 337</option>
                     <option value="Materno">Semen Materno</option>
                 </select>
-                <input type="hidden" id="nc-ins-ciclo" value="1">
+                <input type="number" id="nc-ins-costo" min="0" step="1" placeholder="Costo de la inseminación ($) (opcional)">
                 <div id="nc-gestacion-recelo-box" class="hidden" style="display:flex; flex-direction:column; gap:0.4rem;">
                     <label style="font-size:0.85rem; font-weight:600;">Recelos ya validados:</label>
                     <select id="nc-recelos-validados">
@@ -343,6 +361,7 @@
                 <option value="337">Semen 337</option>
                 <option value="Materno">Semen Materno</option>
             </select>
+            <input type="number" id="ins-costo" min="0" step="1" placeholder="Costo de la inseminación ($) (opcional)">
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="cerrarModal('modal-inseminacion')">Cancelar</button>
                 <button type="submit" class="btn-primary">Confirmar Inseminación</button>
@@ -482,6 +501,7 @@
     </div>
 </div>
 
+<script src="dialogos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

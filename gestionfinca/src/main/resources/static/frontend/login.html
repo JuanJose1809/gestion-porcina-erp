@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Iniciar sesión · Finca ERP</title>
+    <style>
+        :root {
+            --primary: #1e6f50;
+            --primary-hover: #16543c;
+            --primary-soft: #e7f3ee;
+            --danger: #dc2626;
+            --text: #1f2937;
+            --muted: #6b7280;
+            --border: #e5e7eb;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+
+        body {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1.5rem;
+            color: var(--text);
+            background:
+                radial-gradient(circle at 15% 20%, rgba(30, 111, 80, 0.18), transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(217, 119, 6, 0.12), transparent 40%),
+                #f4f6f8;
+        }
+
+        .tarjeta {
+            width: 100%;
+            max-width: 400px;
+            background: #fff;
+            border-radius: 16px;
+            box-shadow: 0 20px 45px rgba(15, 23, 42, 0.12);
+            overflow: hidden;
+        }
+
+        .encabezado {
+            background: linear-gradient(135deg, var(--primary), #2c8f68);
+            color: #fff;
+            text-align: center;
+            padding: 2rem 1.5rem 1.6rem;
+        }
+        .logo {
+            width: 72px; height: 72px;
+            margin: 0 auto 0.8rem;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.18);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 2.4rem;
+        }
+        .encabezado h1 { font-size: 1.45rem; font-weight: 800; }
+        .encabezado p { font-size: 0.92rem; opacity: 0.9; margin-top: 0.3rem; }
+
+        form { padding: 1.8rem 1.6rem 1.6rem; }
+
+        label { display: block; font-weight: 600; font-size: 0.9rem; margin-bottom: 0.4rem; }
+
+        .campo { position: relative; margin-bottom: 1.1rem; }
+        .campo input {
+            width: 100%;
+            padding: 0.85rem 0.9rem;
+            border: 1.5px solid var(--border);
+            border-radius: 10px;
+            font-size: 1rem;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .campo input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px var(--primary-soft);
+        }
+        .campo.con-boton input { padding-right: 3rem; }
+
+        .ver-clave {
+            position: absolute; right: 0.4rem; top: 50%; transform: translateY(-50%);
+            border: none; background: transparent; cursor: pointer;
+            font-size: 1.15rem; padding: 0.4rem; border-radius: 6px;
+        }
+        .ver-clave:hover { background: #f3f4f6; }
+
+        .error {
+            display: none;
+            background: #fef2f2;
+            border: 1px solid #fecaca;
+            color: var(--danger);
+            padding: 0.7rem 0.85rem;
+            border-radius: 10px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            margin-bottom: 1rem;
+        }
+        .error.visible { display: block; }
+
+        button[type="submit"] {
+            width: 100%;
+            padding: 0.9rem;
+            border: none;
+            border-radius: 10px;
+            background: var(--primary);
+            color: #fff;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.15s, transform 0.05s;
+        }
+        button[type="submit"]:hover { background: var(--primary-hover); }
+        button[type="submit"]:active { transform: scale(0.99); }
+        button[type="submit"]:disabled { opacity: 0.7; cursor: wait; }
+
+        .pie { text-align: center; color: var(--muted); font-size: 0.82rem; margin-top: 1.1rem; }
+    </style>
+</head>
+<body>
+
+<main class="tarjeta">
+    <div class="encabezado">
+        <div class="logo">🐖</div>
+        <h1>Finca ERP</h1>
+        <p>Gestión porcina</p>
+    </div>
+
+    <form id="form-login" autocomplete="on" novalidate>
+        <div id="mensaje-error" class="error" role="alert"></div>
+
+        <label for="usuario">Usuario</label>
+        <div class="campo">
+            <input type="text" id="usuario" name="username" autocomplete="username"
+                   autocapitalize="none" spellcheck="false" required autofocus>
+        </div>
+
+        <label for="clave">Contraseña</label>
+        <div class="campo con-boton">
+            <input type="password" id="clave" name="password" autocomplete="current-password" required>
+            <button type="button" class="ver-clave" id="btn-ver-clave" title="Mostrar contraseña"
+                    aria-label="Mostrar contraseña">👁️</button>
+        </div>
+
+        <button type="submit" id="btn-entrar">Entrar</button>
+        <p class="pie">La sesión se mantiene abierta por 30 días en este dispositivo.</p>
+    </form>
+</main>
+
+<script>
+    const form = document.getElementById("form-login");
+    const campoUsuario = document.getElementById("usuario");
+    const campoClave = document.getElementById("clave");
+    const cajaError = document.getElementById("mensaje-error");
+    const botonEntrar = document.getElementById("btn-entrar");
+
+    function mostrarError(texto) {
+        cajaError.textContent = texto;
+        cajaError.classList.add("visible");
+    }
+
+    document.getElementById("btn-ver-clave").addEventListener("click", (e) => {
+        const visible = campoClave.type === "text";
+        campoClave.type = visible ? "password" : "text";
+        e.currentTarget.textContent = visible ? "👁️" : "🙈";
+        e.currentTarget.title = visible ? "Mostrar contraseña" : "Ocultar contraseña";
+        campoClave.focus();
+    });
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        cajaError.classList.remove("visible");
+
+        if (!campoUsuario.value.trim() || !campoClave.value) {
+            mostrarError("Escribe el usuario y la contraseña.");
+            return;
+        }
+
+        botonEntrar.disabled = true;
+        botonEntrar.textContent = "Entrando...";
+        try {
+            const res = await fetch("/api/auth/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ usuario: campoUsuario.value.trim(), clave: campoClave.value })
+            });
+            if (res.ok) {
+                window.location.replace("/frontend/index.html");
+                return;
+            }
+            let mensaje = "No se pudo iniciar sesión.";
+            try { mensaje = (await res.json()).message || mensaje; } catch (_) { /* respuesta sin JSON */ }
+            mostrarError(mensaje);
+            campoClave.value = "";
+            campoClave.focus();
+        } catch (_) {
+            mostrarError("No hay conexión con el servidor. Revisa tu internet e intenta de nuevo.");
+        } finally {
+            botonEntrar.disabled = false;
+            botonEntrar.textContent = "Entrar";
+        }
+    });
+</script>
+</body>
+</html>

@@ -44,7 +44,7 @@ public class Parto {
     @Column(nullable = false)
     private Integer momias;
 
-    @Column(name = "peso_promedio_nacimiento", precision = 5, scale = 2)
+    @Column(name = "peso_promedio_nacimiento", precision = 8, scale = 2)
     private BigDecimal pesoPromedioNacimiento;
 
     @Column(columnDefinition = "TEXT")
