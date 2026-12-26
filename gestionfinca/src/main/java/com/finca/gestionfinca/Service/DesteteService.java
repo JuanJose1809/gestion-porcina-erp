@@ -56,16 +56,9 @@ public class DesteteService {
             throw new IllegalArgumentException("Al destetar, la madre debe pasar a una JAULA, no a una paridera.");
         }
 
-        BigDecimal total = BigDecimal.ZERO;
-        BigDecimal gananciaTotal = BigDecimal.ZERO;
-        int conPesoAlNacer = 0;
         for (Lechon lechon : lechones) {
-            BigDecimal peso = pesos.get(lechon.getId());
-            total = total.add(peso);
-            if (lechon.getPesoNacimiento() != null) {
-                gananciaTotal = gananciaTotal.add(peso.subtract(lechon.getPesoNacimiento()));
-                conPesoAlNacer++;
-            }
+            lechon.setPesoDestete(pesos.get(lechon.getId()));
+            lechon.setPesoActual(pesos.get(lechon.getId()));
         }
 
         Destete destete = new Destete();
@@ -76,19 +69,12 @@ public class DesteteService {
             destete.setLoteId(lechones.get(0).getLote().getId());
             destete.setSerialLote(lechones.get(0).getLote().getSerialLote());
         }
-        destete.setTotalDestetados(lechones.size());
-        destete.setPesoTotal(total);
-        destete.setPesoPromedio(dividir(total, lechones.size()));
-        destete.setGananciaPeso(dividir(gananciaTotal, conPesoAlNacer));
+        calcularPesos(destete, lechones);
         destete.setObservaciones(textoONull(req.observaciones()));
         ponerFecha(destete, req.fechaDestete());
         desteteRepository.save(destete);
 
-        for (Lechon lechon : lechones) {
-            lechon.setPesoDestete(pesos.get(lechon.getId()));
-            lechon.setPesoActual(pesos.get(lechon.getId()));
-            lechon.setDestete(destete);
-        }
+        lechones.forEach(l -> l.setDestete(destete));
         lechonRepository.saveAll(lechones);
 
         cerda.setUbicacion(jaula);
@@ -133,6 +119,31 @@ public class DesteteService {
             ponerFecha(destete, destete.getFechaDestete());
             desteteRepository.save(destete);
         }
+    }
+
+    /** Si se corrigió el peso de un cerdo ya destetado, o se quitó uno que no existía. */
+    @Transactional
+    public void recalcularPesos(Destete destete) {
+        calcularPesos(destete, lechonRepository.findByDesteteId(destete.getId()));
+        ponerFecha(destete, destete.getFechaDestete());
+        desteteRepository.save(destete);
+    }
+
+    private void calcularPesos(Destete destete, List<Lechon> lechones) {
+        BigDecimal total = BigDecimal.ZERO;
+        BigDecimal gananciaTotal = BigDecimal.ZERO;
+        int conPesoAlNacer = 0;
+        for (Lechon lechon : lechones) {
+            total = total.add(lechon.getPesoDestete());
+            if (lechon.getPesoNacimiento() != null) {
+                gananciaTotal = gananciaTotal.add(lechon.getPesoDestete().subtract(lechon.getPesoNacimiento()));
+                conPesoAlNacer++;
+            }
+        }
+        destete.setTotalDestetados(lechones.size());
+        destete.setPesoTotal(total);
+        destete.setPesoPromedio(dividir(total, lechones.size()));
+        destete.setGananciaPeso(dividir(gananciaTotal, conPesoAlNacer));
     }
 
     @Transactional(readOnly = true)

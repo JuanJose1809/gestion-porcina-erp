@@ -31,6 +31,11 @@ public class LechonService {
         return mapear(lechonRepository.findByLoteId(loteId).stream().filter(this::estaVivo).toList());
     }
 
+    @Transactional(readOnly = true)
+    public List<LechonResponseDTO> todosLosDelLote(Long loteId) {
+        return mapear(lechonRepository.findByLoteId(loteId).stream().sorted(Comparator.comparing(Lechon::getId)).toList());
+    }
+
     /** Los que la cerda está criando ahora: vivos, sin destetar, los haya parido ella u otra. */
     @Transactional(readOnly = true)
     public List<LechonResponseDTO> enLactancia(String serial) {
@@ -44,7 +49,7 @@ public class LechonService {
         // Los de un ciclo anterior que se destetaron sin pesar no pueden colarse en este.
         LocalDate desde = ultimoParto.minusDays(DIAS_MISMA_CAMADA);
         return lechonRepository.findByCerdaActualId(cerda.getId()).stream()
-                .filter(l -> estaVivo(l) && l.getPesoDestete() == null)
+                .filter(l -> estaVivo(l) && l.getPesoDestete() == null && !l.getLote().estaEnPapelera())
                 .filter(l -> l.getParto() == null || !l.getParto().getFechaPartoReal().isBefore(desde))
                 .sorted(Comparator.comparing(Lechon::getId))
                 .toList();
@@ -125,6 +130,7 @@ public class LechonService {
                 .or(() -> partoRepository.findByCerdaSerialOrderByFechaPartoRealDesc(cerda.getSerial()).stream().findFirst()
                         .flatMap(p -> lechonRepository.findByPartoId(p.getId()).stream().findFirst()))
                 .map(Lechon::getLote)
+                .filter(lote -> !lote.estaEnPapelera())
                 .orElse(null);
     }
 
@@ -148,7 +154,8 @@ public class LechonService {
             return new LechonResponseDTO(l.getId(), numero, l.getGenero(),
                     l.getParto() != null ? l.getParto().getCerda().getSerial() : null,
                     l.getCerdaActual() != null ? l.getCerdaActual().getSerial() : null,
-                    l.getPesoNacimiento(), l.getPesoDestete(), l.getPesoDestete() != null);
+                    l.getPesoNacimiento(), l.getPesoDestete(), l.getPesoDestete() != null,
+                    LoteEdicionService.estadoVisible(l));
         }).toList();
     }
 }

@@ -260,9 +260,13 @@ public class CerdaService {
     /** Suma un lechón muerto por culpa de la madre (aplastado, mordido...). */
     @Transactional
     public void registrarLechonMuertoPorMadre(String serial) {
-        Cerda cerda = buscarPorSerial(serial);
+        ajustarLechonesMuertosPorMadre(buscarPorSerial(serial), 1);
+    }
+
+    @Transactional
+    public void ajustarLechonesMuertosPorMadre(Cerda cerda, int cantidad) {
         int actuales = cerda.getLechonesMuertosPorMadre() != null ? cerda.getLechonesMuertosPorMadre() : 0;
-        cerda.setLechonesMuertosPorMadre(actuales + 1);
+        cerda.setLechonesMuertosPorMadre(Math.max(0, actuales + cantidad));
         cerdaRepository.save(cerda);
     }
 

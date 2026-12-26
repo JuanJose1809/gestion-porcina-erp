@@ -147,6 +147,7 @@ public class PartoService {
      */
     public LoteLechones sumarAlLoteDeLaBanda(Banda banda, int vivos, LocalDate fechaParto) {
         LoteLechones loteAbierto = loteLechonesRepository.findByBandaId(banda.getId()).stream()
+                .filter(l -> !l.estaEnPapelera())
                 .filter(l -> !"CERRADO".equalsIgnoreCase(l.getEstado()) || esDeLaMismaTanda(l, fechaParto))
                 .min(Comparator.comparing(l -> "CERRADO".equalsIgnoreCase(l.getEstado()))) // primero los abiertos
                 .orElse(null);

@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "lote_lechones")
@@ -41,4 +42,12 @@ public class LoteLechones {
 
     @Column(name = "estado", length = 20)
     private String estado = "ABIERTO";
+
+    // Papelera: si tiene fecha, el lote está "eliminado" pero se puede restaurar.
+    @Column(name = "fecha_eliminacion")
+    private LocalDate fechaEliminacion;
+
+    public boolean estaEnPapelera() {
+        return fechaEliminacion != null;
+    }
 }

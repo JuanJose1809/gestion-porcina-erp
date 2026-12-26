@@ -312,3 +312,14 @@ body.menu-colapsado .sidebar { padding: 0; border-right: none; }
 .imprimiendo-calendario .cal-day { min-height: var(--alto-dia, 88px); padding: 0.25rem; gap: 0.15rem; break-inside: avoid; }
 .imprimiendo-calendario .cal-event-pill { font-size: 0.68rem; padding: 0.1rem 0.25rem; overflow-wrap: anywhere; }
 .imprimiendo-calendario * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+
+/* Editar los cerdos de un lote */
+.fila-cerdo { padding: 0.7rem 0.75rem; border-bottom: 1px solid var(--border); }
+.fila-cerdo:last-child { border-bottom: none; }
+.fila-cerdo-titulo { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; font-size: 0.92rem; }
+.fila-cerdo-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.6rem; }
+@media (max-width: 480px) { .fila-cerdo-campos .edicion-campo:last-child { grid-column: 1 / -1; } }
+.fila-cerdo.quitado { background: #fef2f2; }
+.fila-cerdo.quitado .fila-cerdo-campos { display: none; }
+.fila-cerdo.quitado strong { text-decoration: line-through; }
+.lista-pesos:empty { display: none; }

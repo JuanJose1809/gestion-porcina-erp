@@ -94,6 +94,7 @@ public class ConsumoBandaService {
 
         // Las bandas se reutilizan en cada ciclo: un lote que ya no tiene cerdos no debe recibir costos nuevos.
         List<LoteLechones> lotesDeBanda = loteRepository.findByBandaId(banda.getId()).stream()
+                .filter(l -> !l.estaEnPapelera())
                 .filter(l -> request.loteId() != null
                         ? l.getId().equals(request.loteId())
                         : l.getCantidadCerdosActual() != null && l.getCantidadCerdosActual() > 0)

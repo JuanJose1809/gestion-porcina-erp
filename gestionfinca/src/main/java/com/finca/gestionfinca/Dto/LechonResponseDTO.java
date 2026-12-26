@@ -10,5 +10,6 @@ public record LechonResponseDTO(
         String serialActual,  // la que lo está criando o lo destetó
         BigDecimal pesoNacimiento,
         BigDecimal pesoDestete,
-        boolean destetado
+        boolean destetado,
+        String estado // VIVO, la causa de la muerte, o SIN_CAUSA
 ) {}

@@ -151,7 +151,7 @@ function mostrarSeccion(seccion, botonClick) {
         cambiarModoEstadistica("LOTES");
     }
     if (seccion === "inventario") cargarInventario();
-    if (seccion === "papelera") cargarPapelera();
+    if (seccion === "papelera") { cargarPapelera(); cargarPapeleraLotes(); }
 
     // En el celular, el menú se cierra solo después de elegir una sección.
     document.getElementById("app-body").classList.remove("menu-abierto-movil");
@@ -733,7 +733,7 @@ async function cargarPapelera() {
     }
     const cerdas = await res.json();
     if (cerdas.length === 0) {
-        contenedor.innerHTML = "<p>La papelera está vacía.</p>";
+        contenedor.innerHTML = "<p>No hay cerdas en la papelera.</p>";
         return;
     }
 
@@ -1104,6 +1104,10 @@ async function cargarLotes() {
                     <div class="card-header-flex">
                         <h3>${l.serialLote}</h3>
                         <span class="badge" style="${badgeColor}">${estadoLote === "CERRADO" ? "🔒 CERRADO" : "🟢 ABIERTO"}</span>
+                    </div>
+                    <div class="card-acciones" style="justify-content:flex-start; margin-bottom:0.5rem;">
+                        <button class="btn-edit-icon" onclick="abrirEdicionLote(${l.id})">✏️ Editar</button>
+                        <button class="btn-delete-icon" onclick="eliminarLote(${l.id})">🗑️ Eliminar</button>
                     </div>
                     <p><strong>Banda Origen:</strong> ${l.nombreBanda}</p>
                     <p><strong>Ubicación:</strong> ${l.ubicacion}</p>

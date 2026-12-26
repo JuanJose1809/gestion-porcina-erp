@@ -215,7 +215,11 @@
             <p>Las cerdas eliminadas quedan aquí <strong>15 días</strong>. Puedes restaurarlas en ese tiempo.
                Pasados los 15 días se borran definitivamente con todo su historial.</p>
         </div>
+        <h3 class="est-titulo">🐖 Cerdas</h3>
         <div id="lista-papelera" class="grid-cards"></div>
+        <h3 class="est-titulo" style="margin-top:1.5rem;">🐽 Lotes</h3>
+        <p class="edicion-nota" style="margin-bottom:0.8rem;">Los lotes se quedan aquí hasta que los restaures o los borres.</p>
+        <div id="lista-papelera-lotes" class="grid-cards"></div>
     </section>
 </main>
 
@@ -478,6 +482,23 @@
     </div>
 </div>
 
+<!-- Modal Editar lote: los cerdos de una cerda a la vez -->
+<div id="modal-editar-lote" class="modal hidden">
+    <div class="modal-content edicion-contenido">
+        <h3>✏️ Editar <span id="el-lote"></span></h3>
+        <form id="form-editar-lote">
+            <label class="edicion-campo">Ubicación<input type="text" id="el-ubicacion" list="dl-jaulas-con-parideras" autocomplete="off" required></label>
+            <label class="edicion-campo">Cerda que los parió<select id="el-cerda"></select></label>
+            <p id="el-nota" class="edicion-nota"></p>
+            <div id="el-cerdos" class="lista-pesos"></div>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" id="el-cancelar">Cancelar</button>
+                <button type="submit" class="btn-primary">Guardar cambios</button>
+            </div>
+        </form>
+    </div>
+</div>
+
 <!-- Modal Traslado de cerdos entre cerdas -->
 <div id="modal-traslado-lechones" class="modal hidden">
     <div class="modal-content edicion-contenido">
@@ -557,5 +578,6 @@
 <script src="app.js"></script>
 <script src="lechones.js"></script>
 <script src="edicion.js"></script>
+<script src="lotes-edicion.js"></script>
 </body>
 </html>

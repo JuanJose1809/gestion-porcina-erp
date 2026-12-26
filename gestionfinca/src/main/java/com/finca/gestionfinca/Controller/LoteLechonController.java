@@ -17,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 
 @RestController
@@ -39,13 +41,24 @@ public class LoteLechonController {
             BigDecimal costoPorCerdo,
             String estado,
             EstadisticaLoteDTO.PesajeDTO nacimiento,
-            EstadisticaLoteDTO.PesajeDTO destete
+            EstadisticaLoteDTO.PesajeDTO destete,
+            LocalDate fechaEliminacion
     ) {}
 
     @GetMapping
     @Transactional(readOnly = true)
     public ResponseEntity<List<LoteDTO>> listarLotes() {
-        return ResponseEntity.ok(loteRepository.findAll().stream().map(this::aDTO).toList());
+        return ResponseEntity.ok(loteRepository.findAll().stream()
+                .filter(l -> !l.estaEnPapelera())
+                .sorted(Comparator.comparing(LoteLechones::getId))
+                .map(this::aDTO).toList());
+    }
+
+    @GetMapping("/papelera")
+    @Transactional(readOnly = true)
+    public ResponseEntity<List<LoteDTO>> listarPapelera() {
+        return ResponseEntity.ok(loteRepository.findAll().stream()
+                .filter(LoteLechones::estaEnPapelera).map(this::aDTO).toList());
     }
 
     @GetMapping("/{id}/lechones")
@@ -91,7 +104,8 @@ public class LoteLechonController {
                 l.getCostoPorCerdo(),
                 l.getEstado() != null ? l.getEstado() : "ABIERTO",
                 estadisticaService.pesajeNacimiento(l.getId()),
-                estadisticaService.pesajeDestete(l.getId())
+                estadisticaService.pesajeDestete(l.getId()),
+                l.getFechaEliminacion()
         );
     }
 }
