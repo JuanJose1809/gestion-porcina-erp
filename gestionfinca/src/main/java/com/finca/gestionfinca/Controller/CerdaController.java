@@ -54,8 +54,9 @@ public class CerdaController {
     @PutMapping("/{serial}/iniciar-producto")
     public ResponseEntity<CerdaResponseDTO> iniciarProducto(
             @PathVariable String serial,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) {
-        return ResponseEntity.ok(cerdaService.iniciarProducto(serial, fecha));
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fechaFin) {
+        return ResponseEntity.ok(cerdaService.iniciarProducto(serial, fecha, fechaFin));
     }
 
     @PutMapping("/{serial}/detener-producto")
@@ -88,15 +89,8 @@ public class CerdaController {
     @PutMapping("/{serial}/cambiar-banda")
     public ResponseEntity<CerdaResponseDTO> cambiarBanda(
             @PathVariable String serial,
-            @RequestParam Long nuevaBandaId) {
+            @RequestParam(required = false) Long nuevaBandaId) {
         return ResponseEntity.ok(cerdaService.cambiarBanda(serial, nuevaBandaId));
-    }
-
-    @PutMapping("/{serial}/destetar")
-    public ResponseEntity<CerdaResponseDTO> destetarCerda(
-            @PathVariable String serial,
-            @RequestParam String nuevoCorral) {
-        return ResponseEntity.ok(cerdaService.destetarCerda(serial, nuevoCorral));
     }
 
     // ===== PAPELERA =====

@@ -35,11 +35,12 @@ public class RegistroCerdaService {
         EstadoCerda estadoInicial = lactanciaSinInseminacion ? EstadoCerda.GESTACION : EstadoCerda.VACIA;
 
         Cerda cerda = cerdaService.crearCerda(new CerdaRequestDTO(
-                serial, req.ubicacion(), estadoInicial, "BUENA", null, req.bandaId()));
+                serial, req.ubicacion(), estadoInicial, "BUENA", null,
+                cerdaService.bandaParaEstado(req.bandaId(), estado) != null ? req.bandaId() : null), req.partosPrevios());
 
         switch (estado) {
             case VACIA -> { /* nada más que hacer */ }
-            case CON_PRODUCTO -> cerdaService.iniciarProducto(serial, req.fechaInicioProducto());
+            case CON_PRODUCTO -> cerdaService.iniciarProducto(serial, req.fechaInicioProducto(), req.fechaFinProducto());
             case EN_CALOR -> cerdaService.marcarEnCalor(cerda, req.fechaInicioCalor());
             case INSEMINADA, GESTACION -> {
                 inseminar(cerda, req);
@@ -81,6 +82,6 @@ public class RegistroCerdaService {
         cerdaService.marcarEnCalor(cerda, ins.fechaInseminacion());
         inseminacionService.registrarInseminacion(new InseminacionRequestDTO(
                 cerda.getSerial(), ins.fechaInseminacion(), ins.horario(), ins.encargado(),
-                ins.tipoSemen(), ins.numeroCiclo(), ins.costoInseminacion()));
+                ins.tipoSemen(), ins.numeroCiclo(), ins.costoInseminacion(), ins.observaciones()));
     }
 }

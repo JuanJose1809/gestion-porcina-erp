@@ -99,7 +99,7 @@ public class LoteLechonService {
                 .orElseThrow(() -> new ResourceNotFoundException("Lechón no encontrado: " + lechonId));
 
         if (!"VIVO".equals(lechon.getEstado())) {
-            throw new IllegalStateException("El lechón ya no está activo (Estado actual: " + lechon.getEstado() + ")");
+            throw new IllegalStateException("El lechón ya no está activo. Estado actual: " + lechon.getEstado());
         }
 
         // Actualizar estado del lechón (ej. MUERTO_PRE_DESTETE o MUERTO_POST_DESTETE)

@@ -14,7 +14,7 @@ public record InseminacionRequestDTO(
         @NotNull(message = "La fecha de inseminación es obligatoria")
         @PastOrPresent(message = "La fecha de inseminación no puede ser futura")
         LocalDate fechaInseminacion,
-        @NotBlank(message = "El horario es obligatorio (MAÑANA/TARDE)")
+        @NotBlank(message = "El horario es obligatorio: MAÑANA o TARDE")
         String horario,
         @NotBlank(message = "El nombre del encargado es obligatorio")
         String encargado,
@@ -22,5 +22,6 @@ public record InseminacionRequestDTO(
         String tipoSemen,
         Integer numeroCiclo,
         @DecimalMin(value = "0.0", message = "El costo de inseminación no puede ser negativo")
-        BigDecimal costoInseminacion
+        BigDecimal costoInseminacion,
+        String observaciones
 ) {}

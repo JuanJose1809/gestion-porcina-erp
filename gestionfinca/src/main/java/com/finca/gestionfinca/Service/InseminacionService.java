@@ -35,10 +35,14 @@ public class InseminacionService {
                     + " porque está en estado " + cerda.getEstado() + ". Debe estar EN CALOR o VACÍA.");
         }
 
+        if (cerda.getBanda() == null) {
+            throw new IllegalStateException("La cerda no tiene banda. Pásala a una banda antes de inseminarla.");
+        }
+
         List<Inseminacion> historial = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial());
         if (!historial.isEmpty() && request.fechaInseminacion().isBefore(historial.get(0).getFechaInseminacion())) {
-            throw new IllegalArgumentException("La fecha de inseminación no puede ser anterior a la última registrada ("
-                    + historial.get(0).getFechaInseminacion() + ").");
+            throw new IllegalArgumentException("La fecha de inseminación no puede ser anterior a la última registrada: "
+                    + historial.get(0).getFechaInseminacion() + ".");
         }
 
         cerda.setEstado(EstadoCerda.INSEMINADA);
@@ -50,6 +54,8 @@ public class InseminacionService {
         inseminacion.setEncargado(request.encargado().trim());
         inseminacion.setTipoSemen(request.tipoSemen().trim());
         inseminacion.setCostoInseminacion(request.costoInseminacion());
+        inseminacion.setObservaciones(request.observaciones() != null && !request.observaciones().isBlank()
+                ? request.observaciones().trim() : null);
         inseminacion.setNumeroCiclo(historial.size() + 1);
         inseminacion.setRecelosValidados(0);
         inseminacion.setCerda(cerda);

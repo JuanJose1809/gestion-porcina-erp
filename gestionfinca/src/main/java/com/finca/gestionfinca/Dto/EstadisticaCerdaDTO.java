@@ -3,6 +3,7 @@ package com.finca.gestionfinca.Dto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 public record EstadisticaCerdaDTO(
         String serial,
@@ -35,7 +36,10 @@ public record EstadisticaCerdaDTO(
         BigDecimal promedioMuertosPorMadrePorParto,
         // Historiales
         List<ItemInseminacionDTO> historialInseminaciones,
-        List<ItemPartoDTO> historialPartos
+        List<ItemPartoDTO> historialPartos,
+        int partosPrevios,
+        Map<String, Integer> muertesPorCausa,
+        List<DesteteResponseDTO> historialDestetes
 ) {
     public record ItemInseminacionDTO(
             LocalDate fechaInseminacion,
@@ -43,6 +47,7 @@ public record EstadisticaCerdaDTO(
             String encargado,
             String tipoSemen,
             BigDecimal costoInseminacion,
+            String observaciones,
             LocalDate fechaPartoEstimado,
             String estadoResultado
     ) {}

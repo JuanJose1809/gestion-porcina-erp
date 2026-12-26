@@ -29,6 +29,7 @@ public class CerdaService {
     private final PartoRepository partoRepository;
     private final LoteLechonesRepository loteLechonesRepository;
     private final LechonRepository lechonRepository;
+    private final DesteteRepository desteteRepository;
 
     // ==========================================
     // CONSULTAS
@@ -52,12 +53,12 @@ public class CerdaService {
 
     @Transactional
     public CerdaResponseDTO registrarCerda(CerdaRequestDTO request) {
-        return mapearADTO(crearCerda(request));
+        return mapearADTO(crearCerda(request, 0));
     }
 
     /** Crea y guarda la entidad. Lo usa también el registro completo (RegistroCerdaService). */
     @Transactional
-    public Cerda crearCerda(CerdaRequestDTO request) {
+    public Cerda crearCerda(CerdaRequestDTO request, Integer partosPrevios) {
         String serialLimpio = request.serial().trim().toUpperCase();
         String ubicacionLimpia = normalizarUbicacion(request.ubicacion());
 
@@ -72,7 +73,7 @@ public class CerdaService {
         validarUbicacion(ubicacionLimpia);
         validarUbicacionDisponible(ubicacionLimpia, null);
 
-        Banda banda = buscarBanda(request.bandaId());
+        Banda banda = bandaParaEstado(request.bandaId(), request.estado());
 
         Cerda cerda = new Cerda();
         cerda.setSerial(serialLimpio);
@@ -82,6 +83,7 @@ public class CerdaService {
         cerda.setMotivoBajaCalidad(request.motivoBajaCalidad());
         cerda.setBanda(banda);
         cerda.setLechonesMuertosPorMadre(0);
+        cerda.setPartosPrevios(partosPrevios != null ? partosPrevios : 0);
 
         if (request.estado() == EstadoCerda.CON_PRODUCTO) {
             cerda.setFechaInicioProducto(LocalDate.now());
@@ -114,16 +116,20 @@ public class CerdaService {
     // ==========================================
 
     @Transactional
-    public CerdaResponseDTO iniciarProducto(String serial, LocalDate fechaInicio) {
+    public CerdaResponseDTO iniciarProducto(String serial, LocalDate fechaInicio, LocalDate fechaFin) {
         Cerda cerda = buscarActiva(serial);
 
         if (cerda.getEstado() != EstadoCerda.VACIA) {
             throw new IllegalStateException("Solo se puede aplicar producto a cerdas VACÍAS. Estado actual: " + cerda.getEstado());
         }
-        validarFechaNoFutura(fechaInicio, "inicio del producto");
+        if (cerda.getBanda() == null) {
+            throw new IllegalStateException("La cerda no tiene banda. Pásala a una banda antes de aplicarle el producto.");
+        }
+        validarFechasProducto(fechaInicio, fechaFin);
 
         cerda.setEstado(EstadoCerda.CON_PRODUCTO);
-        cerda.setFechaInicioProducto(fechaInicio != null ? fechaInicio : LocalDate.now());
+        cerda.setFechaInicioProducto(fechaInicio);
+        cerda.setFechaFinProducto(fechaFin);
         cerda.setFechaInicioCalor(null);
         return mapearADTO(cerdaRepository.save(cerda));
     }
@@ -138,11 +144,12 @@ public class CerdaService {
         validarFechaNoFutura(fechaFinProducto, "fin del producto");
         LocalDate fechaCalor = fechaFinProducto != null ? fechaFinProducto : LocalDate.now();
         if (cerda.getFechaInicioProducto() != null && fechaCalor.isBefore(cerda.getFechaInicioProducto())) {
-            throw new IllegalArgumentException("La fecha en que se dejó el producto no puede ser anterior a cuando empezó ("
-                    + cerda.getFechaInicioProducto() + ").");
+            throw new IllegalArgumentException("La fecha en que se dejó el producto no puede ser anterior a cuando empezó: "
+                    + cerda.getFechaInicioProducto() + ".");
         }
 
         cerda.setEstado(EstadoCerda.EN_CALOR);
+        cerda.setFechaFinProducto(fechaCalor); // la real reemplaza a la planeada
         cerda.setFechaInicioCalor(fechaCalor);
         return mapearADTO(cerdaRepository.save(cerda));
     }
@@ -195,14 +202,9 @@ public class CerdaService {
             }
             cerda.setEstado(EstadoCerda.GESTACION);
         } else {
-            // Repitió calor: no quedó preñada. Se pasa a otra banda (si se indicó) y vuelve a VACÍA.
+            // Fallo: vuelve a VACÍA en la banda escogida, o sin banda si no se escogió ninguna.
             ultima.setExitoso(false);
-            if (nuevaBandaId != null) {
-                cerda.setBanda(buscarBanda(nuevaBandaId));
-            }
-            cerda.setEstado(EstadoCerda.VACIA);
-            cerda.setFechaInicioProducto(null);
-            cerda.setFechaInicioCalor(null);
+            dejarVacia(cerda, nuevaBandaId != null ? buscarBanda(nuevaBandaId) : null);
         }
         inseminacionRepository.save(ultima);
 
@@ -221,33 +223,38 @@ public class CerdaService {
         return mapearADTO(cerdaRepository.save(cerda));
     }
 
+    /**
+     * Pasa la cerda a otra banda, o la deja sin banda. Como empieza un ciclo nuevo, vuelve a VACÍA
+     * para poder aplicarle el producto. Si estaba preñada, esa inseminación queda como fallo.
+     */
     @Transactional
     public CerdaResponseDTO cambiarBanda(String serial, Long nuevaBandaId) {
         Cerda cerda = buscarActiva(serial);
-        cerda.setBanda(buscarBanda(nuevaBandaId));
+        if (cerda.getEstado() == EstadoCerda.LACTANCIA) {
+            throw new IllegalStateException("La cerda ya parió: no puede cambiar de banda hasta que se destete.");
+        }
+        Banda nueva = nuevaBandaId != null ? buscarBanda(nuevaBandaId) : null;
+        if (nueva != null && cerda.getBanda() != null && nueva.getId().equals(cerda.getBanda().getId())) {
+            throw new IllegalArgumentException("La cerda ya está en " + nueva.getNombreBanda() + ".");
+        }
+        if (cerda.getEstado() == EstadoCerda.INSEMINADA || cerda.getEstado() == EstadoCerda.GESTACION) {
+            inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial()).stream()
+                    .findFirst().ifPresent(ultima -> {
+                        ultima.setExitoso(false);
+                        inseminacionRepository.save(ultima);
+                    });
+        }
+        dejarVacia(cerda, nueva);
         return mapearADTO(cerdaRepository.save(cerda));
     }
 
-    @Transactional
-    public CerdaResponseDTO destetarCerda(String serial, String nuevoCorral) {
-        Cerda cerda = buscarActiva(serial);
-
-        if (cerda.getEstado() != EstadoCerda.LACTANCIA) {
-            throw new IllegalStateException("Solo se puede destetar una cerda que esté en estado LACTANCIA.");
-        }
-
-        String corralLimpio = normalizarUbicacion(nuevoCorral);
-        if (!corralLimpio.startsWith("CORRAL")) {
-            throw new IllegalArgumentException("Al destetar, la madre debe pasar a un CORRAL (1-200), no a una paridera.");
-        }
-        validarUbicacion(corralLimpio);
-        validarUbicacionDisponible(corralLimpio, cerda.getUbicacion());
-
+    /** Fin de un ciclo. No guarda: lo hace quien la llama. */
+    public void dejarVacia(Cerda cerda, Banda banda) {
         cerda.setEstado(EstadoCerda.VACIA);
-        cerda.setUbicacion(corralLimpio);
+        cerda.setBanda(banda);
         cerda.setFechaInicioProducto(null);
+        cerda.setFechaFinProducto(null);
         cerda.setFechaInicioCalor(null);
-        return mapearADTO(cerdaRepository.save(cerda));
     }
 
     /** Suma un lechón muerto por culpa de la madre (aplastado, mordido...). */
@@ -284,7 +291,7 @@ public class CerdaService {
     }
 
     /**
-     * Saca la cerda de la papelera. Si mientras tanto otra cerda ocupó su corral o paridera,
+     * Saca la cerda de la papelera. Si mientras tanto otra cerda ocupó su jaula o paridera,
      * hay que indicar una ubicación nueva.
      */
     @Transactional
@@ -339,11 +346,26 @@ public class CerdaService {
         String serial = cerda.getSerial();
         Long bandaId = cerda.getBanda() != null ? cerda.getBanda().getId() : null;
 
+        // 0. Los cerdos de otras madres que ella estaba criando vuelven a figurar con la que los parió.
+        for (Lechon adoptado : lechonRepository.findByCerdaActualId(cerda.getId())) {
+            adoptado.setCerdaActual(adoptado.getParto() != null ? adoptado.getParto().getCerda() : null);
+            adoptado.setDestete(null);
+            lechonRepository.save(adoptado);
+        }
+        lechonRepository.flush();
+        desteteRepository.deleteAll(desteteRepository.findByCerdaIdOrderByFechaDesteteDesc(cerda.getId()));
+
         // 1. Partos y los lechones que salieron de esos partos
         List<Parto> partosCerda = partoRepository.findByCerdaSerialOrderByFechaPartoRealDesc(serial);
         if (!partosCerda.isEmpty()) {
             Set<Long> partoIds = partosCerda.stream().map(Parto::getId).collect(Collectors.toSet());
-            lechonRepository.deleteAll(lechonRepository.findByPartoIdIn(partoIds));
+            List<Lechon> suyos = lechonRepository.findByPartoIdIn(partoIds);
+            for (Lechon l : suyos) { // el lote debe contar solo los cerdos que le quedan
+                if ("VIVO".equals(l.getEstado())) {
+                    l.getLote().setCantidadCerdosActual(Math.max(0, l.getLote().getCantidadCerdosActual() - 1));
+                }
+            }
+            lechonRepository.deleteAll(suyos);
             partoRepository.deleteAll(partosCerda);
         }
 
@@ -384,12 +406,31 @@ public class CerdaService {
         return cerda;
     }
 
-    private Banda buscarBanda(Long bandaId) {
+    public Banda buscarBanda(Long bandaId) {
         if (bandaId == null) {
             throw new IllegalArgumentException("Debe indicar la banda.");
         }
         return bandaRepository.findById(bandaId)
                 .orElseThrow(() -> new ResourceNotFoundException("No se encontró la banda con ID: " + bandaId));
+    }
+
+    /** Solo una cerda VACÍA puede estar sin banda. */
+    public Banda bandaParaEstado(Long bandaId, EstadoCerda estado) {
+        if (bandaId != null) return buscarBanda(bandaId);
+        if (estado != EstadoCerda.VACIA) {
+            throw new IllegalArgumentException("Escoge la banda. Solo una cerda VACÍA puede estar sin banda.");
+        }
+        return null;
+    }
+
+    public void validarFechasProducto(LocalDate inicio, LocalDate fin) {
+        if (inicio == null || fin == null) {
+            throw new IllegalArgumentException("Indica la fecha en que empieza el producto y la fecha en que se quita.");
+        }
+        validarFechaNoFutura(inicio, "inicio del producto");
+        if (!fin.isAfter(inicio)) {
+            throw new IllegalArgumentException("La fecha en que se quita el producto debe ser después de la de inicio.");
+        }
     }
 
     private void validarFechaNoFutura(LocalDate fecha, String nombreCampo) {
@@ -401,25 +442,34 @@ public class CerdaService {
     public static String normalizarUbicacion(String ubicacion) {
         if (ubicacion == null) return "";
         String limpia = ubicacion.trim().toUpperCase().replaceAll("\\s+", " ");
-        if (limpia.matches("^CORRAL\\d+$")) return limpia.replace("CORRAL", "CORRAL ");
+        limpia = limpia.replaceFirst("^CORRAL", "JAULA"); // nombre anterior: se sigue aceptando al escribir
+        if (limpia.matches("^JAULA\\d+$")) return limpia.replace("JAULA", "JAULA ");
         if (limpia.matches("^PARIDERA\\d+$")) return limpia.replace("PARIDERA", "PARIDERA ");
         return limpia;
     }
 
-    /** Solo se aceptan CORRAL 1..200 y PARIDERA 1..40 (antes el backend aceptaba cualquier texto). */
+    /** Solo se aceptan JAULA 1..200 y PARIDERA 1..40 (antes el backend aceptaba cualquier texto). */
     private void validarUbicacion(String ubicacion) {
-        java.util.regex.Matcher corral = java.util.regex.Pattern.compile("^CORRAL (\\d+)$").matcher(ubicacion);
+        java.util.regex.Matcher jaula = java.util.regex.Pattern.compile("^JAULA (\\d+)$").matcher(ubicacion);
         java.util.regex.Matcher paridera = java.util.regex.Pattern.compile("^PARIDERA (\\d+)$").matcher(ubicacion);
-        boolean corralValido = corral.matches() && enRango(corral.group(1), 1, 200);
+        boolean jaulaValida = jaula.matches() && enRango(jaula.group(1), 1, 200);
         boolean parideraValida = paridera.matches() && enRango(paridera.group(1), 1, 40);
-        if (!corralValido && !parideraValida) {
-            throw new IllegalArgumentException("Ubicación inválida: '" + ubicacion + "'. Use CORRAL 1-200 o PARIDERA 1-40.");
+        if (!jaulaValida && !parideraValida) {
+            throw new IllegalArgumentException("Ubicación inválida: '" + ubicacion + "'. Usa JAULA 1-200 o PARIDERA 1-40.");
         }
     }
 
     private boolean enRango(String numero, int min, int max) {
         int n = Integer.parseInt(numero);
         return n >= min && n <= max;
+    }
+
+    /** Normaliza, valida y confirma que esté libre (o que sea la misma que ya tiene). */
+    public String validarNuevaUbicacion(String nueva, String actual) {
+        String limpia = normalizarUbicacion(nueva);
+        validarUbicacion(limpia);
+        validarUbicacionDisponible(limpia, actual);
+        return limpia;
     }
 
     private void validarUbicacionDisponible(String ubicacionDestino, String ubicacionActual) {
@@ -434,6 +484,7 @@ public class CerdaService {
         int recelosValidados = 0;
         LocalDate fechaUltimaInseminacion = null;
         LocalDate fechaPartoEstimado = null;
+        int partosPrevios = cerda.getPartosPrevios() != null ? cerda.getPartosPrevios() : 0;
 
         if (cerda.getEstado() == EstadoCerda.INSEMINADA || cerda.getEstado() == EstadoCerda.GESTACION) {
             List<Inseminacion> historial = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial());
@@ -453,13 +504,16 @@ public class CerdaService {
                 cerda.getCalidad(),
                 cerda.getMotivoBajaCalidad(),
                 cerda.getBanda() != null ? cerda.getBanda().getId() : null,
-                cerda.getBanda() != null ? cerda.getBanda().getNombreBanda() : "Sin Banda",
+                cerda.getBanda() != null ? cerda.getBanda().getNombreBanda() : "Sin banda",
                 cerda.getFechaInicioProducto(),
+                cerda.getFechaFinProducto(),
                 cerda.getFechaInicioCalor(),
                 recelosValidados,
                 fechaUltimaInseminacion,
                 fechaPartoEstimado,
                 cerda.getFechaEliminacion(),
+                partosPrevios,
+                partosPrevios + (int) partoRepository.countByCerdaId(cerda.getId()),
                 cerda.getFechaEliminacion() != null ? cerda.getFechaEliminacion().plusDays(DIAS_EN_PAPELERA) : null
         );
     }

@@ -68,7 +68,7 @@ public class SesionService {
         Intentos intentos = intentosPorIp.get(ip);
         if (intentos != null && intentos.bloqueadoHasta() != null && Instant.now().isBefore(intentos.bloqueadoHasta())) {
             long minutos = Math.max(1, Duration.between(Instant.now(), intentos.bloqueadoHasta()).toMinutes() + 1);
-            return "Demasiados intentos fallidos. Espera " + minutos + " minuto(s) e intenta de nuevo.";
+            return "Demasiados intentos fallidos. Espera " + minutos + " minutos e intenta de nuevo.";
         }
 
         boolean usuarioOk = iguales(usuario, usuarioIngresado == null ? "" : usuarioIngresado.trim());

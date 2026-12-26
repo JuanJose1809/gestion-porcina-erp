@@ -10,43 +10,38 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.Comparator;
 import java.util.List;
 
+/** Las bandas son fijas, de la 1 a la 5, y se reutilizan en cada ciclo. Nadie las crea a mano. */
 @Service
 @RequiredArgsConstructor
 public class BandaService {
 
+    public static final int TOTAL_BANDAS = 5;
+
     private final BandaRepository bandaRepository;
 
+    /** Crea las que falten. Se llama al arrancar la aplicación. */
     @Transactional
-    public BandaResponseDTO registrarSiguienteBanda() {
-        int maxNumero = bandaRepository.findAll().stream()
-                .map(Banda::getNombreBanda)
-                .filter(nombre -> nombre != null && nombre.toLowerCase().startsWith("banda "))
-                .map(nombre -> nombre.substring(6).trim())
-                .filter(numStr -> numStr.matches("\\d+"))
-                .mapToInt(Integer::parseInt)
-                .max()
-                .orElse(0);
-
-        int siguiente = maxNumero + 1;
-        while (bandaRepository.existsByNombreBandaIgnoreCase("Banda " + siguiente)) {
-            siguiente++;
+    public void asegurarBandasFijas() {
+        for (int i = 1; i <= TOTAL_BANDAS; i++) {
+            if (bandaRepository.existsByNombreBandaIgnoreCase("Banda " + i)) continue;
+            Banda banda = new Banda();
+            banda.setNombreBanda("Banda " + i);
+            banda.setFechaCreacion(LocalDate.now());
+            banda.setCostoTotalAcumulado(BigDecimal.ZERO);
+            banda.setEstado("ACTIVA");
+            bandaRepository.save(banda);
         }
-
-        Banda banda = new Banda();
-        banda.setNombreBanda("Banda " + siguiente);
-        banda.setFechaCreacion(LocalDate.now());
-        banda.setCostoTotalAcumulado(BigDecimal.ZERO);
-        banda.setEstado("ACTIVA");
-
-        Banda guardada = bandaRepository.save(banda);
-        return new BandaResponseDTO(guardada.getId(), guardada.getNombreBanda());
     }
 
+    /** Solo las fijas. Una banda antigua, como la 6, sigue guardada pero ya no se puede escoger. */
     @Transactional(readOnly = true)
     public List<BandaResponseDTO> obtenerTodas() {
         return bandaRepository.findAll().stream()
+                .filter(b -> b.getNombreBanda().matches("(?i)banda [1-" + TOTAL_BANDAS + "]"))
+                .sorted(Comparator.comparing(b -> b.getNombreBanda().toLowerCase()))
                 .map(b -> new BandaResponseDTO(b.getId(), b.getNombreBanda()))
                 .toList();
     }

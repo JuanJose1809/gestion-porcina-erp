@@ -26,7 +26,7 @@ public class Parto {
     private Cerda cerda;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "banda_id", nullable = false)
+    @JoinColumn(name = "banda_id") // vacía si es un parto antiguo de una cerda sin banda
     private Banda banda;
 
     @Column(name = "fecha_parto_real", nullable = false)

@@ -62,6 +62,12 @@ function normalizarClaveBusqueda(texto) {
     return (texto || "").toUpperCase().replace(/[\s\-_]+/g, "");
 }
 
+// Fecha de hoy en Colombia. (valueAsDate usa hora UTC: después de las 7 p. m. ponía la fecha de mañana.)
+function fechaDeHoy() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 function formatearFechaConDiaSemana(fechaIso) {
     if (!fechaIso) return "-";
     const [anio, mes, dia] = fechaIso.split("-").map(Number);
@@ -75,7 +81,7 @@ function formatearFechaConDiaSemana(fechaIso) {
     }).format(fechaLocal);
 
     const capitalizado = textoLargo.charAt(0).toUpperCase() + textoLargo.slice(1);
-    return `${capitalizado} (${fechaIso})`;
+    return capitalizado;
 }
 
 function mostrarTodasLasCerdasEnFiltro() {
@@ -96,7 +102,7 @@ function mostrarEstimadoParto(inputFechaId, contenedorId) {
     const yyyy = fecha.getFullYear();
     const mm = String(fecha.getMonth() + 1).padStart(2, "0");
     const dd = String(fecha.getDate()).padStart(2, "0");
-    caja.textContent = `📅 Parto aprox. (+114 días): ${formatearFechaConDiaSemana(`${yyyy}-${mm}-${dd}`)}`;
+    caja.textContent = `📅 Parto estimado: ${formatearFechaConDiaSemana(`${yyyy}-${mm}-${dd}`)}`;
 }
 
 // ==========================================
@@ -125,14 +131,13 @@ function mostrarSeccion(seccion, botonClick) {
 
     const esCerdas = seccion === "cerdas";
     document.getElementById("btn-trasladar-cerda").classList.toggle("hidden", !esCerdas);
-    document.getElementById("btn-crear-banda").classList.toggle("hidden", !esCerdas);
     document.getElementById("btn-accion-principal").classList.toggle("hidden", !esCerdas);
 
     const titulos = {
-        calendario: "Calendario y Horario Biológico",
+        calendario: "Calendario",
         cerdas: "Control de Cerdas y Bandas",
         lotes: "Lotes de Lechones, Cuido y Procesos",
-        estadisticas: "Estadísticas por Bandas, Lotes y Cerda",
+        estadisticas: "Estadísticas por Lotes y Cerda",
         inventario: "Inventario y Simulador de Consumo",
         gastos: "Control de Gastos Operativos",
         papelera: "Papelera de Cerdas"
@@ -143,7 +148,7 @@ function mostrarSeccion(seccion, botonClick) {
     if (seccion === "lotes") cargarLotes();
     if (seccion === "estadisticas") {
         actualizarSelectoresEstadisticas();
-        cambiarModoEstadistica("BANDAS");
+        cambiarModoEstadistica("LOTES");
     }
     if (seccion === "inventario") cargarInventario();
     if (seccion === "papelera") cargarPapelera();
@@ -170,7 +175,7 @@ function irAEstadisticasLote(loteId) {
 }
 
 // ==========================================
-// 2. GESTIÓN DE BANDAS AUTOMÁTICAS Y FILTROS
+// 2. BANDAS FIJAS Y FILTROS
 // ==========================================
 async function cargarBandas() {
     try {
@@ -184,23 +189,18 @@ async function cargarBandas() {
         const selectTrasladoBanda = document.getElementById("tg-nueva-banda");
         const filtroDiv = document.getElementById("filtro-bandas");
 
-        selectModal.innerHTML = '<option value="">Seleccione una Banda...</option>';
-        selectConsumo.innerHTML = '<option value="">Seleccione Banda...</option>';
-        selectReceloBanda.innerHTML = '<option value="">Seleccione nueva Banda...</option>';
-        selectTrasladoBanda.innerHTML = '<option value="">Seleccione nueva Banda...</option>';
+        const opciones = bandasGlobales.map(b => `<option value="${b.id}">${b.nombreBanda}</option>`).join("");
+        selectModal.innerHTML = '<option value="">Sin banda</option>' + opciones;
+        selectConsumo.innerHTML = '<option value="">Seleccione Banda...</option>' + opciones;
+        selectReceloBanda.innerHTML = '<option value="">Sin banda</option>' + opciones;
+        selectTrasladoBanda.innerHTML = '<option value="">Sin banda</option>' + opciones;
 
         filtroDiv.innerHTML = `
             <label class="banda-chip">
                 <input type="checkbox" id="chk-todas-bandas" value="TODAS" checked onchange="seleccionarTodasBandas(this)"> Todas las Bandas
             </label>`;
 
-        bandasGlobales.forEach(b => {
-            const optionHtml = `<option value="${b.id}">${b.nombreBanda}</option>`;
-            selectModal.innerHTML += optionHtml;
-            selectConsumo.innerHTML += optionHtml;
-            selectReceloBanda.innerHTML += optionHtml;
-            selectTrasladoBanda.innerHTML += optionHtml;
-
+        [...bandasGlobales, { id: 0, nombreBanda: "Sin banda" }].forEach(b => {
             filtroDiv.innerHTML += `
                 <label class="banda-chip">
                     <input type="checkbox" class="chk-banda" value="${b.id}" onchange="aplicarFiltrosCerdas()"> ${b.nombreBanda}
@@ -213,19 +213,10 @@ async function cargarBandas() {
     }
 }
 
-async function crearBandaAutomatica() {
-    try {
-        const res = await fetch(`${API_URL}/bandas`, { method: "POST" });
-        if (!res.ok) {
-            notificar(`Error creando banda: ${await extraerMensajeError(res)}`);
-            return;
-        }
-        const nueva = await res.json();
-        await cargarBandas();
-        notificar(`✅ ${nueva.nombreBanda} creada automáticamente.`);
-    } catch (error) {
-        console.error("Error creando banda:", error);
-    }
+function alternarVacias() {
+    const filtro = document.getElementById("filtro-estado");
+    filtro.value = filtro.value === "VACIA" ? "TODOS" : "VACIA";
+    aplicarFiltrosCerdas();
 }
 
 function seleccionarTodasBandas(chkTodas) {
@@ -250,7 +241,7 @@ function aplicarFiltrosCerdas() {
     const setBandas = new Set(bandasSeleccionadas);
 
     const filtradas = cerdasGlobales.filter(c => {
-        const cumpleBanda = setBandas.size === 0 || setBandas.has(c.bandaId);
+        const cumpleBanda = setBandas.size === 0 || setBandas.has(c.bandaId ?? 0);
         const claveCerda = normalizarClaveBusqueda(c.serial);
         const cumpleSerial = !claveBuscada || claveCerda.includes(claveBuscada);
         const cumpleEstado = estadoFiltro === "TODOS" || c.estado === estadoFiltro;
@@ -258,11 +249,14 @@ function aplicarFiltrosCerdas() {
     });
 
     document.getElementById("contador-cerdas").textContent = `Mostrando ${filtradas.length} de ${cerdasGlobales.length} cerdas`;
+    document.getElementById("btn-ver-vacias").textContent = estadoFiltro === "VACIA"
+        ? "Ver todas"
+        : `Ver solo vacías: ${cerdasGlobales.filter(c => c.estado === "VACIA").length}`;
     renderizarCerdas(filtradas);
 }
 
 // ==========================================
-// 3. AUTOCOMPLETADO Y VALIDACIÓN DE CORRALES Y PARIDERAS
+// 3. AUTOCOMPLETADO Y VALIDACIÓN DE JAULAS Y PARIDERAS
 // ==========================================
 function obtenerSetUbicacionesOcupadas() {
     const ocupados = new Set();
@@ -272,7 +266,7 @@ function obtenerSetUbicacionesOcupadas() {
         ocupados.add(u.replace(/\s+/g, ""));
     });
     lotesGlobales.forEach(l => {
-        const u = l.corralUbicacion.toUpperCase().trim();
+        const u = l.ubicacion.toUpperCase().trim();
         ocupados.add(u);
         ocupados.add(u.replace(/\s+/g, ""));
     });
@@ -281,13 +275,13 @@ function obtenerSetUbicacionesOcupadas() {
 
 function actualizarDatalistsGlobales() {
     const ocupados = obtenerSetUbicacionesOcupadas();
-    let opcionesCorrales = "";
+    let opcionesJaulas = "";
     let opcionesParideras = "";
 
     for (let i = 1; i <= 200; i++) {
-        const nombre = `CORRAL ${i}`;
-        if (!ocupados.has(nombre) && !ocupados.has(`CORRAL${i}`)) {
-            opcionesCorrales += `<option value="${nombre}">Libre</option>`;
+        const nombre = `JAULA ${i}`;
+        if (!ocupados.has(nombre) && !ocupados.has(`JAULA${i}`)) {
+            opcionesJaulas += `<option value="${nombre}">Libre</option>`;
         }
     }
 
@@ -298,19 +292,19 @@ function actualizarDatalistsGlobales() {
         }
     }
 
-    document.getElementById("dl-corrales-solo").innerHTML = opcionesCorrales;
+    document.getElementById("dl-jaulas-solo").innerHTML = opcionesJaulas;
     document.getElementById("dl-parideras-solo").innerHTML = opcionesParideras;
-    document.getElementById("dl-corrales-con-parideras").innerHTML = opcionesCorrales + opcionesParideras;
+    document.getElementById("dl-jaulas-con-parideras").innerHTML = opcionesJaulas + opcionesParideras;
 
     document.getElementById("dl-seriales-cerdas").innerHTML = cerdasGlobales
-        .map(c => `<option value="${c.serial}">${c.nombreBanda} · ${c.estado} (${c.ubicacion})</option>`)
+        .map(c => `<option value="${c.serial}">${c.nombreBanda} · ${c.estado} · ${c.ubicacion}</option>`)
         .join("");
 
     const selFiltroCerda = document.getElementById("filtro-cerda-select");
     if (selFiltroCerda) {
         const previo = selFiltroCerda.value;
         selFiltroCerda.innerHTML = '<option value="">Todas las Cerdas</option>' +
-            cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} (${c.ubicacion})</option>`).join("");
+            cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} · ${c.ubicacion}</option>`).join("");
         if (previo) selFiltroCerda.value = previo;
     }
 
@@ -318,26 +312,18 @@ function actualizarDatalistsGlobales() {
     if (selTrasladoCerda) {
         selTrasladoCerda.innerHTML = cerdasGlobales.length === 0
             ? '<option value="">No hay cerdas registradas</option>'
-            : cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} (${c.ubicacion})</option>`).join("");
+            : cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} · ${c.ubicacion}</option>`).join("");
     }
 
     actualizarSelectoresEstadisticas();
 }
 
 function actualizarSelectoresEstadisticas() {
-    const selBanda = document.getElementById("est-select-banda");
-    if (selBanda) {
-        const previo = selBanda.value;
-        selBanda.innerHTML = '<option value="TODAS">🌐 Todas las Bandas (Vista General)</option>' +
-            bandasGlobales.map(b => `<option value="${b.id}">${b.nombreBanda}</option>`).join("");
-        if (previo) selBanda.value = previo;
-    }
-
     const selLote = document.getElementById("est-select-lote");
     if (selLote) {
         const previo = selLote.value;
         selLote.innerHTML = '<option value="">Seleccione un Lote...</option>' +
-            lotesGlobales.map(l => `<option value="${l.id}">${l.serialLote} · ${l.nombreBanda} (${l.estado || "ABIERTO"})</option>`).join("");
+            lotesGlobales.map(l => `<option value="${l.id}">${l.serialLote} · ${l.nombreBanda} · ${l.estado || "ABIERTO"}</option>`).join("");
         if (previo) selLote.value = previo;
     }
 
@@ -345,27 +331,28 @@ function actualizarSelectoresEstadisticas() {
     if (selCerda) {
         const previo = selCerda.value;
         selCerda.innerHTML = '<option value="">Seleccione una Cerda...</option>' +
-            cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} (${c.ubicacion})</option>`).join("");
+            cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} · ${c.ubicacion}</option>`).join("");
         if (previo) selCerda.value = previo;
     }
 }
 
-function normalizarYValidarCorral(valorCrudo, permitirParideras = false) {
+function normalizarYValidarJaula(valorCrudo, permitirParideras = false) {
     let val = valorCrudo.trim().toUpperCase();
-    if (/^\d+$/.test(val)) val = `CORRAL ${val}`;
-    else if (/^CORRAL\d+$/.test(val)) val = val.replace("CORRAL", "CORRAL ");
+    val = val.replace(/^CORRAL/, "JAULA"); // por si alguien escribe el nombre anterior
+    if (/^\d+$/.test(val)) val = `JAULA ${val}`;
+    else if (/^JAULA\d+$/.test(val)) val = val.replace("JAULA", "JAULA ");
     else if (/^PARIDERA\d+$/.test(val)) val = val.replace("PARIDERA", "PARIDERA ");
 
-    const matchCorral = val.match(/^CORRAL (\d+)$/);
+    const matchJaula = val.match(/^JAULA (\d+)$/);
     const matchParidera = val.match(/^PARIDERA (\d+)$/);
 
-    const esCorralValido = matchCorral && Number(matchCorral[1]) >= 1 && Number(matchCorral[1]) <= 200;
+    const esJaulaValida = matchJaula && Number(matchJaula[1]) >= 1 && Number(matchJaula[1]) <= 200;
     const esParideraValida = permitirParideras && matchParidera && Number(matchParidera[1]) >= 1 && Number(matchParidera[1]) <= 40;
 
-    if (!esCorralValido && !esParideraValida) {
+    if (!esJaulaValida && !esParideraValida) {
         notificar(permitirParideras
-            ? "⚠️ Ubicación inválida. Escriba o elija entre CORRAL 1..200 o PARIDERA 1..40."
-            : "⚠️ Corral inválido. Escriba o elija entre CORRAL 1 y CORRAL 200.");
+            ? "⚠️ Ubicación inválida. Escriba o elija entre JAULA 1 a 200 o PARIDERA 1 a 40."
+            : "⚠️ Jaula inválida. Escriba o elija entre JAULA 1 y JAULA 200.");
         return null;
     }
 
@@ -434,43 +421,48 @@ function renderizarCerdas(lista) {
         const recelos = c.recelosValidados ?? 0;
 
         if (c.estado === "VACIA") {
-            controlesCiclo = `
-                <button class="btn-warning" onclick="abrirModalProducto('${c.serial}', 'iniciar-producto')">
-                    💊 Aplicar Producto Oral
-                </button>`;
+            // Primero se escoge la banda; con la banda puesta aparece el producto.
+            controlesCiclo = c.bandaId
+                ? `<button class="btn-warning" onclick="abrirModalProducto('${c.serial}', 'iniciar-producto')">
+                       💊 Aplicar Producto Oral
+                   </button>`
+                : `<button class="btn-warning" onclick="abrirModalTrasladoGeneral('${c.serial}')">
+                       🏷️ Cambiar de Banda
+                   </button>`;
         } else if (c.estado === "CON_PRODUCTO") {
             const diasProd = calcularDiasTranscurridos(c.fechaInicioProducto);
             controlesCiclo = `
-                <p style="margin-top:0.5rem; font-size:0.85rem;"><strong>Inicio producto:</strong> ${c.fechaInicioProducto || "Hoy"} (${diasProd} días)</p>
+                <p style="margin-top:0.5rem; font-size:0.85rem;"><strong>Inicio producto:</strong> ${c.fechaInicioProducto || "Sin fecha"} · ${diasProd} días</p>
+                <p style="font-size:0.85rem;"><strong>Se quita:</strong> ${c.fechaFinProducto || "Sin fecha"}</p>
                 <button class="btn-danger" onclick="abrirModalProducto('${c.serial}', 'detener-producto')">
-                    🛑 Dejar Producto (Entrar en Calor)
+                    🛑 Quitar Producto y Entrar en Calor
                 </button>`;
         } else if (c.estado === "EN_CALOR") {
             const diasCalor = calcularDiasTranscurridos(c.fechaInicioCalor);
             controlesCiclo = `
-                <p style="margin-top:0.5rem; font-size:0.85rem;"><strong>En calor desde:</strong> ${c.fechaInicioCalor || "Hoy"} (${diasCalor} días)</p>
+                <p style="margin-top:0.5rem; font-size:0.85rem;"><strong>En calor desde:</strong> ${c.fechaInicioCalor || "Hoy"} · ${diasCalor} días</p>
                 <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="abrirModalInseminacion('${c.serial}')">
                     💉 Registrar Inseminación
                 </button>
                 <button class="btn-secondary" style="width:100%; margin-top:0.4rem; font-size:0.8rem;" onclick="ejecutarAccionDirectaCerda('${c.serial}', 'cancelar-calor')">
-                    ↩️ Deshacer Calor (Error)
+                    ↩️ Deshacer Calor
                 </button>`;
         } else if (c.estado === "INSEMINADA") {
             controlesCiclo = `
                 <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="abrirModalRecelo('${c.serial}', 1)">
-                    🔍 Validar Recelo 1 (Día 19)
+                    🔍 Validar Recelo 1, día 19
                 </button>`;
         } else if (c.estado === "GESTACION") {
             const enParidera = c.ubicacion.toUpperCase().startsWith("PARIDERA");
             if (recelos < 2) {
                 controlesCiclo = `
                     <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="abrirModalRecelo('${c.serial}', 2)">
-                        🔍 Validar Recelo 2 (Día 39)
+                        🔍 Validar Recelo 2, día 39
                     </button>`;
             } else if (!enParidera) {
                 controlesCiclo = `
                     <button class="btn-warning" onclick="abrirModalTraslado('${c.serial}')">
-                        🏥 Trasladar a Paridera (Día 110)
+                        🏥 Trasladar a Paridera, día 110
                     </button>`;
             } else {
                 controlesCiclo = `
@@ -481,7 +473,7 @@ function renderizarCerdas(lista) {
         } else if (c.estado === "LACTANCIA") {
             controlesCiclo = `
                 <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="abrirModalDestete('${c.serial}')">
-                    🐽 Destetar (Pasar a Corral)
+                    🐽 Destetar y Pesar
                 </button>`;
         }
 
@@ -493,10 +485,14 @@ function renderizarCerdas(lista) {
             <div class="card">
                 <div class="card-header-flex">
                     <h3>${esc(c.serial)}</h3>
-                    <button class="btn-delete-icon" onclick="eliminarCerda('${c.serial}')" title="Enviar a la papelera">🗑️ Eliminar</button>
+                    <div class="card-acciones">
+                        <button class="btn-edit-icon" onclick="abrirEdicionCerda('${c.serial}')" title="Cambiar datos, estado, inseminaciones y partos">✏️ Editar</button>
+                        <button class="btn-delete-icon" onclick="eliminarCerda('${c.serial}')" title="Enviar a la papelera">🗑️ Eliminar</button>
+                    </div>
                 </div>
                 <p><strong>Ubicación:</strong> ${esc(c.ubicacion)}</p>
                 <p><strong>Banda:</strong> ${esc(c.nombreBanda)}</p>
+                <p><strong>Partos:</strong> ${c.totalPartos}</p>
                 ${infoPartoEstimado}
                 <span class="badge">${c.estado}</span>
                 ${controlesCiclo}
@@ -523,11 +519,11 @@ function actualizarCamposDinamicosNuevaCerda() {
 function abrirModalNuevaCerda() {
     actualizarDatalistsGlobales();
     document.getElementById("form-cerda").reset();
-    document.getElementById("nc-fecha-producto").valueAsDate = new Date();
-    document.getElementById("nc-fecha-calor").valueAsDate = new Date();
-    document.getElementById("nc-ins-fecha").valueAsDate = new Date();
+    document.getElementById("nc-fecha-producto").value = fechaDeHoy();
+    document.getElementById("nc-fecha-calor").value = fechaDeHoy();
+    document.getElementById("nc-ins-fecha").value = fechaDeHoy();
     mostrarEstimadoParto("nc-ins-fecha", "nc-estimado-parto");
-    document.getElementById("nc-parto-fecha").valueAsDate = new Date();
+    document.getElementById("nc-parto-fecha").value = fechaDeHoy();
     document.getElementById("nc-parto-crias-container").innerHTML = "";
     actualizarCamposDinamicosNuevaCerda();
     document.getElementById("modal-cerda").classList.remove("hidden");
@@ -536,18 +532,19 @@ function abrirModalNuevaCerda() {
 document.getElementById("form-cerda").addEventListener("submit", async (e) => {
     e.preventDefault();
     const serial = document.getElementById("serial").value.trim().toUpperCase();
-    const ubicacionValidada = normalizarYValidarCorral(document.getElementById("ubicacion").value, true);
+    const ubicacionValidada = normalizarYValidarJaula(document.getElementById("ubicacion").value, true);
     if (!ubicacionValidada) return;
 
     const estadoElegido = document.getElementById("estado").value;
     const bandaId = Number(document.getElementById("bandaId").value);
-    if (!bandaId) {
-        notificar("⚠️ Seleccione una Banda.");
+    if (!bandaId && estadoElegido !== "VACIA") {
+        notificar("⚠️ Escoge la banda. Solo una cerda vacía puede quedar sin banda.");
         return;
     }
 
-    if (estadoElegido === "CON_PRODUCTO" && !document.getElementById("nc-fecha-producto").value) {
-        notificar("⚠️ Indica la fecha en que empezó a aplicarse el producto.");
+    if (estadoElegido === "CON_PRODUCTO"
+        && (!document.getElementById("nc-fecha-producto").value || !document.getElementById("nc-fecha-fin-producto").value)) {
+        notificar("⚠️ Indica la fecha en que empezó el producto y la fecha en que se quita.");
         return;
     }
     if (estadoElegido === "EN_CALOR" && !document.getElementById("nc-fecha-calor").value) {
@@ -578,12 +575,14 @@ document.getElementById("form-cerda").addEventListener("submit", async (e) => {
     const payload = {
         serial: serial,
         ubicacion: ubicacionValidada,
-        bandaId: bandaId,
+        bandaId: bandaId || null,
+        partosPrevios: Number(document.getElementById("nc-partos-previos").value),
         estadoActual: estadoElegido
     };
 
     if (estadoElegido === "CON_PRODUCTO") {
         payload.fechaInicioProducto = document.getElementById("nc-fecha-producto").value;
+        payload.fechaFinProducto = document.getElementById("nc-fecha-fin-producto").value;
     } else if (estadoElegido === "EN_CALOR") {
         payload.fechaInicioCalor = document.getElementById("nc-fecha-calor").value;
     } else if (estadoElegido === "INSEMINADA" || estadoElegido === "GESTACION") {
@@ -594,7 +593,8 @@ document.getElementById("form-cerda").addEventListener("submit", async (e) => {
             horario: document.getElementById("nc-ins-horario").value,
             encargado: document.getElementById("nc-ins-encargado").value.trim(),
             tipoSemen: document.getElementById("nc-ins-semen").value,
-            costoInseminacion: costoTexto === "" ? null : Number(costoTexto)
+            costoInseminacion: costoTexto === "" ? null : Number(costoTexto),
+            observaciones: document.getElementById("nc-ins-obs").value.trim()
         };
         if (estadoElegido === "GESTACION") {
             payload.recelosValidados = Number(document.getElementById("nc-recelos-validados").value) || 1;
@@ -633,13 +633,15 @@ document.getElementById("form-cerda").addEventListener("submit", async (e) => {
 });
 
 // Modal Traslado Jaula / Banda (desde barra superior)
-function abrirModalTrasladoGeneral() {
+/** Sin serial abre el traslado general; con serial va directo al cambio de banda de esa cerda. */
+function abrirModalTrasladoGeneral(serial = null) {
     if (cerdasGlobales.length === 0) {
         notificar("⚠️ Primero debes registrar al menos una cerda.");
         return;
     }
     actualizarDatalistsGlobales();
-    document.getElementById("tg-tipo").value = "JAULA";
+    document.getElementById("tg-tipo").value = serial ? "BANDA" : "JAULA";
+    if (serial) document.getElementById("tg-serial").value = serial;
     document.getElementById("tg-nueva-jaula").value = "";
     toggleCamposTrasladoGeneral();
     document.getElementById("modal-traslado-general").classList.remove("hidden");
@@ -649,6 +651,16 @@ function toggleCamposTrasladoGeneral() {
     const tipo = document.getElementById("tg-tipo").value;
     document.getElementById("tg-box-jaula").classList.toggle("hidden", tipo !== "JAULA");
     document.getElementById("tg-box-banda").classList.toggle("hidden", tipo !== "BANDA");
+    actualizarAvisoTrasladoBanda();
+}
+
+function actualizarAvisoTrasladoBanda() {
+    const cerda = cerdasGlobales.find(c => c.serial === document.getElementById("tg-serial").value);
+    const estado = cerda?.estado;
+    document.getElementById("tg-aviso").textContent =
+        estado === "LACTANCIA" ? "Esta cerda ya parió: no puede cambiar de banda hasta que se destete."
+        : estado === "VACIA" ? `Ahora está en: ${cerda.nombreBanda}.`
+        : `Ahora está en ${cerda?.nombreBanda}. Al cambiarla vuelve a vacía para aplicarle el producto otra vez.`;
 }
 
 document.getElementById("form-traslado-general").addEventListener("submit", async (e) => {
@@ -659,7 +671,7 @@ document.getElementById("form-traslado-general").addEventListener("submit", asyn
     if (!serial) return;
 
     if (tipo === "JAULA") {
-        const nuevaUbicacion = normalizarYValidarCorral(document.getElementById("tg-nueva-jaula").value, true);
+        const nuevaUbicacion = normalizarYValidarJaula(document.getElementById("tg-nueva-jaula").value, true);
         if (!nuevaUbicacion) return;
         const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/trasladar?nuevaUbicacion=${encodeURIComponent(nuevaUbicacion)}`, {
             method: "PUT"
@@ -670,11 +682,16 @@ document.getElementById("form-traslado-general").addEventListener("submit", asyn
         }
     } else {
         const nuevaBandaId = document.getElementById("tg-nueva-banda").value;
-        if (!nuevaBandaId) {
-            notificar("⚠️ Seleccione la nueva Banda.");
-            return;
+        const cerda = cerdasGlobales.find(c => c.serial === serial);
+        if (cerda && (cerda.estado === "INSEMINADA" || cerda.estado === "GESTACION")) {
+            const seguro = await confirmar({
+                titulo: `${serial} está preñada o inseminada`,
+                mensaje: "Si cambia de banda vuelve a vacía y su inseminación actual queda como fallo.",
+                textoAceptar: "Cambiar de banda", peligro: true
+            });
+            if (!seguro) return;
         }
-        const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/cambiar-banda?nuevaBandaId=${encodeURIComponent(nuevaBandaId)}`, {
+        const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/cambiar-banda${nuevaBandaId ? `?nuevaBandaId=${nuevaBandaId}` : ""}`, {
             method: "PUT"
         });
         if (!res.ok) {
@@ -728,9 +745,9 @@ async function cargarPapelera() {
                 <p><strong>Banda:</strong> ${esc(c.nombreBanda)} · <strong>Estado:</strong> ${esc(c.estado)}</p>
                 <p><strong>Ubicación anterior:</strong> ${esc(c.ubicacion)}</p>
                 <p><strong>Enviada a la papelera:</strong> ${esc(c.fechaEliminacion)}</p>
-                <p style="color:var(--danger); font-weight:700;">Se borra definitivamente en ${diasRestantes} día(s) (${esc(c.fechaBorradoDefinitivo)})</p>
+                <p style="color:var(--danger); font-weight:700;">Se borra definitivamente en ${diasRestantes === 1 ? "1 día" : `${diasRestantes} días`}, el ${esc(c.fechaBorradoDefinitivo)}</p>
                 <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="restaurarCerda('${c.serial}')">↩️ Restaurar</button>
-                <button class="btn-danger" onclick="eliminarCerdaDefinitivo('${c.serial}')">🗑️ Borrar ya (no se puede deshacer)</button>
+                <button class="btn-danger" onclick="eliminarCerdaDefinitivo('${c.serial}')">🗑️ Borrar ya, sin deshacer</button>
             </div>`;
     }).join("");
 }
@@ -742,12 +759,12 @@ async function restaurarCerda(serial, nuevaUbicacion = null) {
     const res = await fetch(url, { method: "PUT" });
     if (!res.ok) {
         const mensaje = await extraerMensajeError(res);
-        // Si otra cerda ocupó su corral mientras estaba en la papelera, se pide uno nuevo.
+        // Si otra cerda ocupó su jaula mientras estaba en la papelera, se pide una nueva.
         if (mensaje.includes("ocupada")) {
             const otra = await pedirTexto({
                 titulo: "Ubicación ocupada",
                 mensaje: `${mensaje}\n\nEscribe la nueva ubicación para ${serial}:`,
-                placeholder: "Ej: CORRAL 12 o PARIDERA 3",
+                placeholder: "Ej: JAULA 12 o PARIDERA 3",
                 textoAceptar: "Restaurar aquí"
             });
             if (otra) await restaurarCerda(serial, otra);
@@ -794,16 +811,19 @@ async function ejecutarAccionDirectaCerda(serial, accion) {
 function abrirModalProducto(serial, accion) {
     document.getElementById("prod-serial").value = serial;
     document.getElementById("prod-accion").value = accion;
-    document.getElementById("prod-fecha").valueAsDate = new Date();
+    document.getElementById("prod-fecha").value = fechaDeHoy();
 
     const esIniciar = accion === "iniciar-producto";
     document.getElementById("prod-modal-titulo").textContent = esIniciar
         ? "💊 Aplicar Producto Oral"
-        : "🛑 Dejar Producto (Entrar en Calor)";
+        : "🛑 Quitar Producto y Entrar en Calor";
     document.getElementById("prod-fecha-label").textContent = esIniciar
         ? "Fecha en que se empieza a aplicar el producto:"
         : "Fecha en que se deja de aplicar el producto:";
 
+    document.getElementById("prod-fin-caja").classList.toggle("hidden", !esIniciar);
+    document.getElementById("prod-fecha-fin").required = esIniciar;
+    document.getElementById("prod-fecha-fin").value = "";
     document.getElementById("modal-producto").classList.remove("hidden");
 }
 
@@ -813,7 +833,8 @@ document.getElementById("form-producto").addEventListener("submit", async (e) =>
     const accion = document.getElementById("prod-accion").value;
     const fecha = document.getElementById("prod-fecha").value;
 
-    const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/${accion}?fecha=${encodeURIComponent(fecha)}`, {
+    const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/${accion}?fecha=${fecha}`
+        + (accion === "iniciar-producto" ? `&fechaFin=${document.getElementById("prod-fecha-fin").value}` : ""), {
         method: "PUT"
     });
     if (!res.ok) {
@@ -829,7 +850,7 @@ let numeroReceloActual = 1;
 
 function abrirModalRecelo(serial, numeroRecelo) {
     numeroReceloActual = numeroRecelo;
-    document.getElementById("recelo-titulo").textContent = `Validar Recelo ${numeroRecelo} (${numeroRecelo === 1 ? "Día 19" : "Día 39"})`;
+    document.getElementById("recelo-titulo").textContent = `Validar Recelo ${numeroRecelo}, día ${numeroRecelo === 1 ? 19 : 39}`;
     document.getElementById("recelo-serial").value = serial;
     document.getElementById("recelo-resultado").value = "SI";
     toggleSelectorNuevaBandaRecelo();
@@ -847,11 +868,6 @@ document.getElementById("form-recelo").addEventListener("submit", async (e) => {
     const quedoPrenada = document.getElementById("recelo-resultado").value === "SI";
     const nuevaBandaId = document.getElementById("recelo-nueva-banda").value;
 
-    if (!quedoPrenada && !nuevaBandaId) {
-        notificar("⚠️ Seleccione la nueva Banda a la que pasará la cerda vacía.");
-        return;
-    }
-
     // Aviso si todavía no han pasado los días del recelo (19 o 39 desde la inseminación).
     const cerda = cerdasGlobales.find(c => c.serial === serial);
     const diasRequeridos = numeroReceloActual === 1 ? 19 : 39;
@@ -860,7 +876,7 @@ document.getElementById("form-recelo").addEventListener("submit", async (e) => {
         if (diasPasados < diasRequeridos) {
             const seguir = await confirmar({
                 titulo: `El recelo ${numeroReceloActual} aún no llega`,
-                mensaje: `Lleva ${diasPasados} día(s) desde la inseminación y el recelo es al día ${diasRequeridos}.\n\n¿Seguro que deseas registrarlo ya?`,
+                mensaje: `Lleva ${diasPasados} días desde la inseminación y el recelo es al día ${diasRequeridos}.\n\n¿Seguro que deseas registrarlo ya?`,
                 textoAceptar: "Sí, continuar",
                 textoCancelar: "Esperar"
             });
@@ -885,7 +901,7 @@ document.getElementById("form-recelo").addEventListener("submit", async (e) => {
 
 function abrirModalInseminacion(serial) {
     document.getElementById("ins-serial").value = serial;
-    document.getElementById("ins-fecha").valueAsDate = new Date();
+    document.getElementById("ins-fecha").value = fechaDeHoy();
     mostrarEstimadoParto("ins-fecha", "ins-estimado-parto");
     document.getElementById("modal-inseminacion").classList.remove("hidden");
 }
@@ -898,7 +914,8 @@ document.getElementById("form-inseminacion").addEventListener("submit", async (e
         horario: document.getElementById("ins-horario").value,
         encargado: document.getElementById("ins-encargado").value.trim(),
         tipoSemen: document.getElementById("ins-semen").value,
-        costoInseminacion: document.getElementById("ins-costo").value === "" ? null : Number(document.getElementById("ins-costo").value)
+        costoInseminacion: document.getElementById("ins-costo").value === "" ? null : Number(document.getElementById("ins-costo").value),
+        observaciones: document.getElementById("ins-obs").value.trim()
     };
     const res = await fetch(`${API_URL}/inseminaciones`, {
         method: "POST",
@@ -954,7 +971,7 @@ function generarFormulariosCrias(inputTotalId, containerId) {
         contenedor.innerHTML += `
             <div class="fila-cria-parto" style="border:1px solid var(--border); background:#f9fafb; padding:0.6rem; border-radius:8px; display:flex; flex-direction:column; gap:0.4rem;">
                 <strong style="font-size:0.85rem; color:#1e6f50;">🐽 Hijo #${i}</strong>
-                <div style="display:grid; grid-template-columns: 1fr 1.3fr 1fr; gap:0.4rem;">
+                <div class="fila-cria-campos">
                     <select class="cria-sexo" required>
                         <option value="MACHO">MACHO</option>
                         <option value="HEMBRA">HEMBRA</option>
@@ -965,7 +982,7 @@ function generarFormulariosCrias(inputTotalId, containerId) {
                         <option value="SACRIFICADO">⚠️ Sacrificado</option>
                         <option value="MOMIA">🦴 Momia</option>
                     </select>
-                    <input type="number" step="1" min="50" class="cria-peso" placeholder="Peso (g)" value="700" required>
+                    <input type="number" step="1" min="50" class="cria-peso" placeholder="Peso en gramos" title="Déjalo vacío si no se pesó">
                 </div>
             </div>`;
     }
@@ -1005,7 +1022,7 @@ function recolectarCriasDesdeContenedor(containerId) {
 function abrirModalParto(serial, bandaId) {
     document.getElementById("parto-serial").value = serial;
     document.getElementById("parto-bandaId").value = bandaId;
-    document.getElementById("parto-fecha").valueAsDate = new Date();
+    document.getElementById("parto-fecha").value = fechaDeHoy();
     document.getElementById("parto-total-hijos").value = "";
     document.getElementById("parto-crias-container").innerHTML = "";
     document.getElementById("modal-parto").classList.remove("hidden");
@@ -1049,31 +1066,6 @@ document.getElementById("form-parto").addEventListener("submit", async (e) => {
     await cargarCerdas();
 });
 
-function abrirModalDestete(serial) {
-    actualizarDatalistsGlobales();
-    document.getElementById("destete-serial").value = serial;
-    document.getElementById("destete-corral").value = "";
-    document.getElementById("modal-destete").classList.remove("hidden");
-}
-
-document.getElementById("form-destete").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const serial = document.getElementById("destete-serial").value;
-    const corralValidado = normalizarYValidarCorral(document.getElementById("destete-corral").value, false);
-    if (!corralValidado) return;
-
-    const res = await fetch(`${API_URL}/cerdas/${encodeURIComponent(serial)}/destetar?nuevoCorral=${encodeURIComponent(corralValidado)}`, {
-        method: "PUT"
-    });
-    if (!res.ok) {
-        notificar(`Error: ${await extraerMensajeError(res)}`);
-        return;
-    }
-    cerrarModal("modal-destete");
-    mostrarTodasLasCerdasEnFiltro();
-    await cargarCerdas();
-});
-
 // ==========================================
 // 5. LOTES AUTOMÁTICOS DE LECHONES, CUIDO Y BAJAS
 // ==========================================
@@ -1095,7 +1087,7 @@ async function cargarLotes() {
         contenedor.innerHTML = "";
 
         if (lotesGlobales.length === 0) {
-            contenedor.innerHTML = "<p>Aún no hay lotes creados. Se generarán automáticamente (Lote 1, Lote 2...) cuando las cerdas de una banda comiencen a parir.</p>";
+            contenedor.innerHTML = "<p>Aún no hay lotes creados. Se generarán automáticamente cuando las cerdas de una banda comiencen a parir.</p>";
             return;
         }
 
@@ -1111,24 +1103,29 @@ async function cargarLotes() {
                 <div class="card">
                     <div class="card-header-flex">
                         <h3>${l.serialLote}</h3>
-                        <span class="badge" style="${badgeColor}">${estadoLote === "CERRADO" ? "🔒 CERRADO (Completo)" : "🟢 ABIERTO (Recibiendo partos)"}</span>
+                        <span class="badge" style="${badgeColor}">${estadoLote === "CERRADO" ? "🔒 CERRADO" : "🟢 ABIERTO"}</span>
                     </div>
                     <p><strong>Banda Origen:</strong> ${l.nombreBanda}</p>
-                    <p><strong>Ubicación:</strong> ${l.corralUbicacion}</p>
+                    <p><strong>Ubicación:</strong> ${l.ubicacion}</p>
                     <p><strong>Lechones Vivos:</strong> ${l.cantidadCerdosActual}</p>
+                    <p><strong>Peso al nacer:</strong> ${l.nacimiento.pesados ? `${enKilos(l.nacimiento.pesoTotal)} · promedio ${enGramos(l.nacimiento.pesoPromedio)}` : "Sin pesar"}</p>
+                    <p><strong>Peso al destete:</strong> ${l.destete.pesados ? `${enKilos(l.destete.pesoTotal)} · promedio ${enKilos(l.destete.pesoPromedio)}` : "Sin pesar"}</p>
                     <p><strong>Total Gasto Lote:</strong> $${costoTotal}</p>
                     <p><strong>Costo por Cerdo:</strong> $${costoUnit}</p>
                     <div style="background:#f9fafb; border:1px solid var(--border); border-radius:6px; padding:0.5rem; margin-top:0.6rem; font-size:0.78rem; color:#374151;">
-                        <strong>📅 Cronograma Post-Parto (${l.nombreBanda}):</strong><br>
+                        <strong>📅 Cronograma después del parto:</strong><br>
                         · Día 1: DHA · Día 7: Concentrado F1<br>
                         · Día 12: Vacuna Parvo · Día 19: Vacunas + Chapetas<br>
                         · Día 21: Destete con Antibiótico
                     </div>
-                    <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="abrirModalCuidoLote('${l.serialLote}', ${l.bandaId}, '${l.nombreBanda}')">
+                    <button class="btn-primary" style="width:100%; margin-top:0.5rem;" onclick="abrirModalCuidoLote(${l.id}, '${l.serialLote}', ${l.bandaId}, '${l.nombreBanda}')">
                         🌾 Aplicar Cuido / Proceso al Lote
                     </button>
-                    <button class="btn-danger" onclick="abrirModalBajaLechon(${l.id}, '${l.serialLote}', ${l.bandaId})">
-                        ➖ Registrar Baja / Eliminar 1 Cerdo
+                    <button class="btn-info" onclick="abrirModalTrasladoLechones(${l.id}, '${l.serialLote}')">
+                        🔄 Trasladar Cerdos a Otra Cerda
+                    </button>
+                    <button class="btn-danger" onclick="abrirModalBajaLechon(${l.id}, '${l.serialLote}')">
+                        ➖ Registrar Muerte de un Cerdo
                     </button>
                     <button class="btn-outline-stats" onclick="irAEstadisticasLote(${l.id})">
                         📊 Ver Estadísticas de este Lote
@@ -1140,16 +1137,17 @@ async function cargarLotes() {
     }
 }
 
-async function abrirModalCuidoLote(serialLote, bandaId, nombreBanda) {
+async function abrirModalCuidoLote(loteId, serialLote, bandaId, nombreBanda) {
     const res = await fetch(`${API_URL}/inventario`);
     if (res.ok) {
         const productos = await res.json();
         const select = document.getElementById("cuido-inventarioId");
         select.innerHTML = '<option value="">Seleccione Producto...</option>' +
-            productos.map(p => `<option value="${p.id}">${p.nombreProducto} (Stock: ${p.cantidadDisponible} ${p.unidadMedida})</option>`).join("");
+            productos.map(p => `<option value="${p.id}">${p.nombreProducto} · Stock: ${p.cantidadDisponible} ${p.unidadMedida}</option>`).join("");
     }
     document.getElementById("cuido-lote-info").value = `${serialLote} · ${nombreBanda}`;
     document.getElementById("cuido-bandaId").value = bandaId;
+    document.getElementById("cuido-loteId").value = loteId;
     document.getElementById("modal-cuido-lote").classList.remove("hidden");
 }
 
@@ -1157,6 +1155,7 @@ document.getElementById("form-cuido-lote").addEventListener("submit", async (e) 
     e.preventDefault();
     const payload = {
         bandaId: Number(document.getElementById("cuido-bandaId").value),
+        loteId: Number(document.getElementById("cuido-loteId").value),
         inventarioId: Number(document.getElementById("cuido-inventarioId").value),
         cantidadUsada: Number(document.getElementById("cuido-cantidad").value),
         descripcionProceso: document.getElementById("cuido-proceso").value
@@ -1176,68 +1175,25 @@ document.getElementById("form-cuido-lote").addEventListener("submit", async (e) 
     notificar("✅ Cuido / proceso aplicado al lote y sumado a su costo.");
 });
 
-function abrirModalBajaLechon(loteId, serialLote, bandaId) {
-    const madresBanda = cerdasGlobales.filter(c => c.bandaId === bandaId);
-    const listaMadres = madresBanda.length > 0 ? madresBanda : cerdasGlobales;
-
-    if (listaMadres.length === 0) {
-        notificar("⚠️ No hay madres registradas para asociar la baja.");
-        return;
-    }
-
-    document.getElementById("baja-lote-id").value = loteId;
-    document.getElementById("baja-lote-info").value = `${serialLote}`;
-    document.getElementById("baja-madre-serial").innerHTML = listaMadres
-        .map(m => `<option value="${m.serial}">${m.serial} (${m.ubicacion})</option>`)
-        .join("");
-    document.getElementById("baja-culpa-madre").value = "true";
-    document.getElementById("modal-baja-lechon").classList.remove("hidden");
-}
-
-document.getElementById("form-baja-lechon").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const loteId = document.getElementById("baja-lote-id").value;
-    const payload = {
-        serialMadre: document.getElementById("baja-madre-serial").value,
-        culpaMadre: document.getElementById("baja-culpa-madre").value === "true"
-    };
-
-    const res = await fetch(`${API_URL}/lotes/${loteId}/baja-cerdo`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-    });
-    if (!res.ok) {
-        notificar(`Error registrando baja: ${await extraerMensajeError(res)}`);
-        return;
-    }
-    cerrarModal("modal-baja-lechon");
-    await cargarLotes();
-    await cargarCerdas();
-});
-
 // ==========================================
-// 6. ESTADÍSTICAS (POR BANDAS, POR LOTES Y POR CERDA - SIN REPETIR GRÁFICAS)
+// 6. ESTADÍSTICAS POR LOTE (ver lechones.js) Y POR CERDA
 // ==========================================
 function cambiarModoEstadistica(modo) {
-    document.getElementById("tab-est-bandas").className = modo === "BANDAS" ? "btn-primary" : "btn-secondary";
     document.getElementById("tab-est-lotes").className = modo === "LOTES" ? "btn-primary" : "btn-secondary";
     document.getElementById("tab-est-cerdas").className = modo === "CERDAS" ? "btn-primary" : "btn-secondary";
 
-    document.getElementById("selector-est-bandas").classList.toggle("hidden", modo !== "BANDAS");
     document.getElementById("selector-est-lotes").classList.toggle("hidden", modo !== "LOTES");
     document.getElementById("selector-est-cerdas").classList.toggle("hidden", modo !== "CERDAS");
 
     actualizarSelectoresEstadisticas();
 
-    if (modo === "BANDAS") cargarEstadisticasPorBanda();
     if (modo === "LOTES") {
         const sel = document.getElementById("est-select-lote");
         if (!sel.value && lotesGlobales.length > 0) sel.value = lotesGlobales[0].id;
         if (sel.value) cargarEstadisticasPorLote();
         else {
             destruirGraficasPrevias();
-            document.getElementById("resultado-estadisticas").innerHTML = `<div class="card"><p>Aún no hay lotes creados por las bandas.</p></div>`;
+            document.getElementById("resultado-estadisticas").innerHTML = `<div class="card"><p>Aún no hay lotes creados.</p></div>`;
         }
     }
     if (modo === "CERDAS") {
@@ -1270,144 +1226,6 @@ function destruirGraficasPrevias() {
     if (chartInstancia2) { chartInstancia2.destroy(); chartInstancia2 = null; }
 }
 
-async function cargarEstadisticasPorBanda() {
-    const miConsulta = ++ultimaConsultaEstadisticas;
-    const valBanda = document.getElementById("est-select-banda").value;
-    if (!valBanda || valBanda === "TODAS") {
-        const res = await fetch(`${API_URL}/estadisticas/general`);
-        if (!res.ok) return;
-        const est = await res.json();
-        if (miConsulta !== ultimaConsultaEstadisticas) return;
-        destruirGraficasPrevias();
-
-        document.getElementById("resultado-estadisticas").innerHTML = `
-            <div class="kpi-grid">
-                <div class="kpi-card"><span>Total Cerdas</span><strong>${est.totalCerdas}</strong></div>
-                <div class="kpi-card"><span>Bandas Activas</span><strong>${est.totalBandas}</strong></div>
-                <div class="kpi-card"><span>Lotes Generados</span><strong>${est.totalLotesActivos}</strong></div>
-                <div class="kpi-card"><span>Lechones en Lotes</span><strong>${est.totalLechonesVivosEnLotes}</strong></div>
-                <div class="kpi-card"><span>Nacidos Vivos</span><strong>${est.totalNacidosVivosHistoricos}</strong></div>
-                <div class="kpi-card"><span>Inversión Total</span><strong>$${est.inversionTotalLotes}</strong></div>
-            </div>
-            <div class="charts-grid">
-                <div class="chart-box"><h4>📊 Nacidos Vivos vs. Bajas por Banda (Barras)</h4><canvas id="chart-gen-bandas"></canvas></div>
-                <div class="chart-box"><h4>🍩 Distribución de Inversión ($) por Banda (Dona)</h4><canvas id="chart-gen-costos"></canvas></div>
-            </div>
-        `;
-        if (typeof Chart !== "undefined" && est.resumenPorBandas.length > 0) {
-            chartInstancia1 = new Chart(document.getElementById("chart-gen-bandas"), {
-                type: "bar",
-                data: {
-                    labels: est.resumenPorBandas.map(b => b.nombreBanda),
-                    datasets: [
-                        { label: "Nacidos Vivos", data: est.resumenPorBandas.map(b => b.totalNacidosVivosBanda), backgroundColor: "#16a34a" },
-                        { label: "Bajas", data: est.resumenPorBandas.map(b => b.totalBajasBanda), backgroundColor: "#dc2626" }
-                    ]
-                },
-                options: { responsive: true }
-            });
-            chartInstancia2 = new Chart(document.getElementById("chart-gen-costos"), {
-                type: "doughnut",
-                data: {
-                    labels: est.resumenPorBandas.map(b => b.nombreBanda),
-                    datasets: [{
-                        label: "Gasto Total ($)",
-                        data: est.resumenPorBandas.map(b => b.gastoTotalBanda),
-                        backgroundColor: ["#2563eb", "#16a34a", "#f59e0b", "#7c3aed", "#dc2626", "#0891b2"]
-                    }]
-                },
-                options: { responsive: true }
-            });
-        }
-        return;
-    }
-
-    const res = await fetch(`${API_URL}/estadisticas/banda/${valBanda}`);
-    if (!res.ok) return;
-    const est = await res.json();
-    if (miConsulta !== ultimaConsultaEstadisticas) return;
-    destruirGraficasPrevias();
-
-    document.getElementById("resultado-estadisticas").innerHTML = `
-        <div class="kpi-grid">
-            <div class="kpi-card"><span>Cerdas en ${est.nombreBanda}</span><strong>${est.totalCerdasEnBanda}</strong></div>
-            <div class="kpi-card"><span>Lotes de la Banda</span><strong>${est.totalLotesEnBanda}</strong></div>
-            <div class="kpi-card"><span>Lechones Activos</span><strong>${est.totalCerdosActivosEnLotes}</strong></div>
-            <div class="kpi-card"><span>Nacidos Vivos</span><strong>${est.totalNacidosVivosBanda}</strong></div>
-            <div class="kpi-card"><span>Gasto Total Banda</span><strong>$${est.gastoTotalBanda}</strong></div>
-            <div class="kpi-card"><span>Costo / Cerdo</span><strong>$${est.costoPromedioPorCerdo}</strong></div>
-        </div>
-        <div class="table-wrapper">
-            <h3>🐖 Cerdas pertenecientes a ${est.nombreBanda}</h3>
-            <table class="erp-table">
-                <thead><tr><th>Serial</th><th>Estado</th><th>Ubicación</th><th>Partos</th><th>Nacidos Vivos</th><th>Bajas</th></tr></thead>
-                <tbody>
-                    ${est.cerdas.map(c => `<tr><td><strong>${c.serial}</strong></td><td>${c.estado}</td><td>${c.ubicacion}</td><td>${c.partosEnBanda}</td><td>${c.nacidosVivos}</td><td>${c.totalBajas}</td></tr>`).join("")}
-                </tbody>
-            </table>
-        </div>
-    `;
-}
-
-async function cargarEstadisticasPorLote() {
-    const miConsulta = ++ultimaConsultaEstadisticas;
-    const loteId = Number(document.getElementById("est-select-lote").value);
-    if (!loteId) return;
-
-    const lote = lotesGlobales.find(l => l.id === loteId);
-    if (!lote) return;
-
-    const res = await fetch(`${API_URL}/estadisticas/banda/${lote.bandaId}`);
-    if (!res.ok) return;
-    const est = await res.json();
-    if (miConsulta !== ultimaConsultaEstadisticas) return;
-    destruirGraficasPrevias();
-
-    document.getElementById("resultado-estadisticas").innerHTML = `
-        <div class="card" style="margin-bottom:1.5rem;">
-            <h2>🐽 ${lote.serialLote} · ${lote.nombreBanda} (${lote.estado || "ABIERTO"})</h2>
-            <p><strong>Ubicación:</strong> ${lote.corralUbicacion}</p>
-        </div>
-        <div class="kpi-grid">
-            <div class="kpi-card"><span>Lechones Vivos</span><strong>${lote.cantidadCerdosActual}</strong></div>
-            <div class="kpi-card"><span>Gasto Total del Lote</span><strong>$${lote.costoTotalLote}</strong></div>
-            <div class="kpi-card"><span>Costo Unitario / Cerdo</span><strong>$${lote.costoPorCerdo}</strong></div>
-            <div class="kpi-card"><span>Nacidos Vivos (${est.nombreBanda})</span><strong>${est.totalNacidosVivosBanda}</strong></div>
-        </div>
-        <div class="charts-grid">
-            <div class="chart-box"><h4>🥧 Supervivencia vs. Bajas del Lote (Pastel)</h4><canvas id="chart-lote-pastel"></canvas></div>
-            <div class="chart-box"><h4>📊 Rendimiento por Madre de ${est.nombreBanda} (Barras)</h4><canvas id="chart-lote-madres"></canvas></div>
-        </div>
-    `;
-
-    if (typeof Chart !== "undefined") {
-        chartInstancia1 = new Chart(document.getElementById("chart-lote-pastel"), {
-            type: "pie",
-            data: {
-                labels: ["Lechones Activos", "Bajas Históricas Banda"],
-                datasets: [{
-                    data: [lote.cantidadCerdosActual, est.totalBajasBanda],
-                    backgroundColor: ["#16a34a", "#dc2626"]
-                }]
-            },
-            options: { responsive: true }
-        });
-        if (est.cerdas.length > 0) {
-            chartInstancia2 = new Chart(document.getElementById("chart-lote-madres"), {
-                type: "bar",
-                data: {
-                    labels: est.cerdas.map(c => c.serial),
-                    datasets: [
-                        { label: "Nacidos Vivos", data: est.cerdas.map(c => c.nacidosVivos), backgroundColor: "#16a34a" },
-                        { label: "Bajas", data: est.cerdas.map(c => c.totalBajas), backgroundColor: "#dc2626" }
-                    ]
-                },
-                options: { responsive: true }
-            });
-        }
-    }
-}
-
 async function cargarEstadisticasPorCerda() {
     const miConsulta = ++ultimaConsultaEstadisticas;
     const serial = document.getElementById("est-select-cerda").value;
@@ -1423,17 +1241,20 @@ async function cargarEstadisticasPorCerda() {
         <div class="card" style="margin-bottom:1.5rem;">
             <h2>🐖 Hoja Individual: ${est.serial}</h2>
             <p><strong>Banda:</strong> ${est.nombreBanda} · <strong>Ubicación:</strong> ${est.ubicacion} · <strong>Estado:</strong> ${est.estado}</p>
-            <p><strong>Calidad Maternal:</strong> <span class="badge">${est.calidad}</span> ${est.motivoBajaCalidad ? `(${est.motivoBajaCalidad})` : ""}</p>
+            <p><strong>Calidad Maternal:</strong> <span class="badge">${est.calidad}</span> ${esc(est.motivoBajaCalidad || "")}</p>
         </div>
 
         <h3 style="margin-bottom:0.6rem;">🔢 Cantidades Históricas</h3>
         <div class="kpi-grid">
             <div class="kpi-card"><span>Inseminaciones</span><strong>${est.totalInseminaciones}</strong></div>
             <div class="kpi-card"><span>Ins. Exitosas / Fallidas</span><strong>${est.inseminacionesExitosas} / ${est.inseminacionesFallidas}</strong></div>
-            <div class="kpi-card"><span>Partos Totales</span><strong>${est.totalPartos}</strong></div>
+            <div class="kpi-card"><span>Partos en total</span><strong>${est.partosPrevios + est.totalPartos}</strong></div>
+            <div class="kpi-card"><span>Partos antes del sistema</span><strong>${est.partosPrevios}</strong></div>
             <div class="kpi-card"><span>Total Crías Nacidas</span><strong>${est.totalCriasNacidas}</strong></div>
             <div class="kpi-card"><span>Nacidos Vivos</span><strong>${est.totalNacidosVivos}</strong></div>
-            <div class="kpi-card"><span>Bajas (M / S / Mom)</span><strong>${est.totalBajas} (${est.totalNacidosMuertos}/${est.totalSacrificados}/${est.totalMomias})</strong></div>
+            <div class="kpi-card"><span>Nacidos muertos</span><strong>${est.totalNacidosMuertos}</strong></div>
+            <div class="kpi-card"><span>Sacrificados</span><strong>${est.totalSacrificados}</strong></div>
+            <div class="kpi-card"><span>Momias</span><strong>${est.totalMomias}</strong></div>
         </div>
 
         <h3 style="margin:1rem 0 0.6rem;">📈 Porcentajes y Promedios</h3>
@@ -1444,19 +1265,26 @@ async function cargarEstadisticasPorCerda() {
             <div class="kpi-card"><span>Prom. Camada Total</span><strong>${est.promedioTotalNacidosPorParto}</strong></div>
             <div class="kpi-card"><span>Prom. Vivos / Parto</span><strong>${est.promedioVivosPorParto}</strong></div>
             <div class="kpi-card"><span>Prom. Bajas / Parto</span><strong>${est.promedioBajasPorParto}</strong></div>
-            <div class="kpi-card"><span>Peso Prom. Nacer</span><strong>${est.pesoPromedioGeneral} g</strong></div>
-            <div class="kpi-card"><span>Hijos que mató la madre</span><strong>${est.lechonesMuertosPorMadre} (prom. ${est.promedioMuertosPorMadrePorParto} / parto)</strong></div>
+            <div class="kpi-card"><span>Peso Prom. Nacer</span><strong>${est.pesoPromedioGeneral > 0 ? `${est.pesoPromedioGeneral} g` : "Sin pesar"}</strong></div>
+            </div>
+
+        <h3 style="margin:1rem 0 0.6rem;">Muertes que cuentan para la madre</h3>
+        <div class="kpi-grid">
+            <div class="kpi-card"><span>Total</span><strong>${est.lechonesMuertosPorMadre}</strong></div>
+            <div class="kpi-card"><span>Promedio por parto</span><strong>${est.promedioMuertosPorMadrePorParto}</strong></div>
+            ${Object.entries(est.muertesPorCausa).map(([causa, n]) =>
+                `<div class="kpi-card"><span>${CAUSAS_MUERTE[causa]}</span><strong>${n}</strong></div>`).join("")}
         </div>
 
         <div class="charts-grid" style="margin-top:1.5rem;">
             <div class="chart-box">
-                <h4>📊 Rendimiento por Parto (Barras)</h4>
+                <h4>📊 Rendimiento por Parto</h4>
                 ${est.historialPartos.length === 0
                     ? `<p style="color:#64748b;">Sin partos registrados para graficar.</p>`
                     : `<canvas id="chart-cerda-barras"></canvas>`}
             </div>
             <div class="chart-box">
-                <h4>🥧 Distribución Total de Crías (Pastel)</h4>
+                <h4>🥧 Distribución Total de Crías</h4>
                 ${est.totalCriasNacidas === 0
                     ? `<p style="color:#64748b;">Sin crías registradas para distribuir.</p>`
                     : `<canvas id="chart-cerda-pastel"></canvas>`}
@@ -1466,10 +1294,10 @@ async function cargarEstadisticasPorCerda() {
         <div class="table-wrapper" style="max-height: 340px; overflow-y: auto;">
             <h3>💉 Historial de Inseminaciones</h3>
             <table class="erp-table">
-                <thead><tr><th>Fecha</th><th>Jornada</th><th>Responsable</th><th>Semen</th><th>Costo</th><th>Parto Estimado (Día y Fecha)</th><th>Resultado</th></tr></thead>
+                <thead><tr><th>Fecha</th><th>Jornada</th><th>Responsable</th><th>Semen</th><th>Costo</th><th>Parto Estimado</th><th>Resultado</th><th>Observación</th></tr></thead>
                 <tbody>
                     ${est.historialInseminaciones.length === 0
-                        ? `<tr><td colspan="7">Sin inseminaciones registradas.</td></tr>`
+                        ? `<tr><td colspan="8">Sin inseminaciones registradas.</td></tr>`
                         : est.historialInseminaciones.map(i => `
                             <tr>
                                 <td>${i.fechaInseminacion}</td>
@@ -1479,6 +1307,7 @@ async function cargarEstadisticasPorCerda() {
                                 <td>${i.costoInseminacion != null ? formatearDinero(i.costoInseminacion) : "-"}</td>
                                 <td><strong>${formatearFechaConDiaSemana(i.fechaPartoEstimado)}</strong></td>
                                 <td>${i.estadoResultado}</td>
+                                <td>${esc(i.observaciones)}</td>
                             </tr>`).join("")}
                 </tbody>
             </table>
@@ -1487,7 +1316,7 @@ async function cargarEstadisticasPorCerda() {
         <div class="table-wrapper" style="max-height: 340px; overflow-y: auto;">
             <h3>🐽 Historial de Partos</h3>
             <table class="erp-table">
-                <thead><tr><th>Fecha Parto</th><th>Vivos</th><th>Muertos</th><th>Sacrificados</th><th>Momias</th><th>Peso Prom.</th><th>Obs.</th></tr></thead>
+                <thead><tr><th>Fecha Parto</th><th>Vivos</th><th>Muertos</th><th>Sacrificados</th><th>Momias</th><th>Peso promedio</th><th>Observación</th></tr></thead>
                 <tbody>
                     ${est.historialPartos.length === 0
                         ? `<tr><td colspan="7">Sin partos registrados.</td></tr>`
@@ -1498,11 +1327,16 @@ async function cargarEstadisticasPorCerda() {
                                 <td>${p.nacidosMuertos}</td>
                                 <td>${p.sacrificados}</td>
                                 <td>${p.momias}</td>
-                                <td>${p.pesoPromedioNacimiento} g</td>
+                                <td>${p.pesoPromedioNacimiento > 0 ? `${p.pesoPromedioNacimiento} g` : "Sin pesar"}</td>
                                 <td>${esc(p.observaciones)}</td>
                             </tr>`).join("")}
                 </tbody>
             </table>
+        </div>
+
+        <div class="table-wrapper" style="max-height: 340px; overflow-y: auto;">
+            <h3>⚖️ Historial de Destetes</h3>
+            ${tablaDestetes(est.historialDestetes, false)}
         </div>
     `;
 
@@ -1512,7 +1346,7 @@ async function cargarEstadisticasPorCerda() {
             chartInstancia1 = new Chart(document.getElementById("chart-cerda-barras"), {
                 type: "bar",
                 data: {
-                    labels: partosCronologicos.map((p, idx) => `Parto ${idx + 1} (${p.fechaPartoReal})`),
+                    labels: partosCronologicos.map((p, idx) => `Parto ${est.partosPrevios + idx + 1}, ${p.fechaPartoReal}`),
                     datasets: [
                         {
                             label: "Nacidos Vivos",
@@ -1520,7 +1354,7 @@ async function cargarEstadisticasPorCerda() {
                             backgroundColor: "#16a34a"
                         },
                         {
-                            label: "Bajas (M + S + Mom)",
+                            label: "Muertos, sacrificados y momias",
                             data: partosCronologicos.map(p => p.nacidosMuertos + p.sacrificados + p.momias),
                             backgroundColor: "#dc2626"
                         }
@@ -1553,7 +1387,7 @@ async function cargarEstadisticasPorCerda() {
                                 label: (ctx) => {
                                     const valor = ctx.raw || 0;
                                     const pct = ((valor * 100) / est.totalCriasNacidas).toFixed(1);
-                                    return `${ctx.label}: ${valor} (${pct}%)`;
+                                    return `${ctx.label}: ${valor}, ${pct}%`;
                                 }
                             }
                         }
@@ -1565,7 +1399,7 @@ async function cargarEstadisticasPorCerda() {
 }
 
 // ==========================================
-// 7. CALENDARIO MENSUAL (BANDAS, LOTES Y CERDAS)
+// 7. CALENDARIO MENSUAL
 // ==========================================
 async function cargarEventosCalendario() {
     const res = await fetch(`${API_URL}/calendario`);
@@ -1589,11 +1423,11 @@ function actualizarSelectorCalendario() {
         selectValor.classList.remove("hidden");
         selectValor.innerHTML = lotesGlobales.length === 0
             ? '<option value="">Sin lotes generados</option>'
-            : lotesGlobales.map(l => `<option value="${l.bandaId}">${l.serialLote} (${l.nombreBanda})</option>`).join("");
+            : lotesGlobales.map(l => `<option value="${l.bandaId}">${l.serialLote} · ${l.nombreBanda}</option>`).join("");
     } else if (tipo === "CERDA") {
         selectCerda.classList.remove("hidden");
         selectCerda.innerHTML = '<option value="TODAS">Todas las Cerdas</option>' +
-            cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} (${c.ubicacion})</option>`).join("");
+            cerdasGlobales.map(c => `<option value="${c.serial}">${c.serial} · ${c.nombreBanda} · ${c.ubicacion}</option>`).join("");
     }
     renderizarCalendarioMensual();
 }
@@ -1644,7 +1478,7 @@ function renderizarCalendarioMensual() {
         const fechaIso = `${anio}-${String(mes + 1).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
         const eventosDelDia = eventosPorFecha.get(fechaIso) || [];
         const pillsHtml = eventosDelDia.map(ev =>
-            `<div class="cal-event-pill" title="${ev.descripcion}">${ev.descripcion}</div>`
+            `<div class="cal-event-pill" title="${esc(ev.descripcion)}">${esc(ev.descripcion)}</div>`
         ).join("");
         grid.innerHTML += `<div class="cal-day"><span class="cal-day-num">${dia}</span>${pillsHtml}</div>`;
     }
@@ -1653,6 +1487,33 @@ function renderizarCalendarioMensual() {
     const celdasRestantes = (7 - (totalCeldas % 7)) % 7;
     for (let i = 0; i < celdasRestantes; i++) grid.innerHTML += `<div class="cal-day empty"></div>`;
 }
+
+/**
+ * Al imprimir sale solo el mes, en hoja horizontal. Se busca el tamaño más grande con el que
+ * el mes completo cabe en una página carta; si hay demasiados eventos, usa las que necesite.
+ */
+const HOJA_ANCHO = 990, HOJA_ALTO = 720; // carta horizontal con márgenes de 8 mm, en px de CSS
+window.addEventListener("beforeprint", () => {
+    const seccion = document.getElementById("sec-calendario");
+    if (seccion.classList.contains("hidden")) return;
+    document.getElementById("cal-titulo-impreso").textContent = document.getElementById("cal-mes-anio").textContent;
+    document.documentElement.classList.add("imprimiendo-calendario");
+    for (let escala = 1; escala >= 0.5; escala -= 0.05) {
+        seccion.style.zoom = escala;
+        seccion.style.width = `${Math.floor(HOJA_ANCHO / escala)}px`;
+        if (seccion.scrollHeight * escala <= HOJA_ALTO) break;
+    }
+    // Si sobra hoja, las semanas crecen para aprovecharla y dejar espacio para escribir.
+    const sobra = HOJA_ALTO / seccion.style.zoom - seccion.scrollHeight;
+    if (sobra > 0) {
+        const semanas = document.querySelectorAll("#calendar-grid .cal-day").length / 7;
+        seccion.style.setProperty("--alto-dia", `${88 + Math.floor(sobra / semanas)}px`);
+    }
+});
+window.addEventListener("afterprint", () => {
+    document.documentElement.classList.remove("imprimiendo-calendario");
+    document.getElementById("sec-calendario").removeAttribute("style");
+});
 
 // ==========================================
 // 8. INVENTARIO, SIMULADOR Y GASTOS GENERALES
@@ -1672,7 +1533,7 @@ async function cargarInventario() {
     }
 
     productos.forEach(p => {
-        selectProd.innerHTML += `<option value="${p.id}">${p.nombreProducto} (${p.unidadMedida})</option>`;
+        selectProd.innerHTML += `<option value="${p.id}">${p.nombreProducto} · ${p.unidadMedida}</option>`;
         contenedor.innerHTML += `
             <div class="card">
                 <h3>${p.nombreProducto}</h3>
@@ -1725,7 +1586,7 @@ async function simularConsumo() {
     const sim = await res.json();
     etiqueta.style.color = sim.stockSuficiente ? "#1e6f50" : "crimson";
     etiqueta.textContent = sim.stockSuficiente
-        ? `✅ Stock suficiente (${sim.stockActual} disp.). Costo estimado: $${sim.costoTotalEstimado}`
+        ? `✅ Stock suficiente: ${sim.stockActual} disponibles. Costo estimado: $${sim.costoTotalEstimado}`
         : `⚠️ Stock insuficiente. Faltan ${sim.faltante} unidades. Costo requerido: $${sim.costoTotalEstimado}`;
 }
 

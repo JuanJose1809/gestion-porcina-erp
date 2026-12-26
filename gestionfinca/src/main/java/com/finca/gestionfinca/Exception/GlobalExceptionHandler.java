@@ -57,7 +57,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponseDTO> handleDataIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
         log.warn("Conflicto de integridad en {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
         return buildResponse(HttpStatus.CONFLICT,
-                "El dato choca con otro ya guardado (por ejemplo, un serial o nombre repetido).", request);
+                "El dato choca con otro ya guardado, por ejemplo un serial o nombre repetido.", request);
     }
 
     // Errores inesperados: se registran completos en el log, pero al usuario no se le muestran detalles internos.

@@ -43,6 +43,10 @@ public class Cerda {
     @Column(name = "fecha_inicio_producto")
     private LocalDate fechaInicioProducto;
 
+    // Fecha en que se quita el producto. Es la planeada hasta que se quita de verdad.
+    @Column(name = "fecha_fin_producto")
+    private LocalDate fechaFinProducto;
+
     @Column(name = "fecha_inicio_calor")
     private LocalDate fechaInicioCalor;
 
@@ -53,6 +57,10 @@ public class Cerda {
     // Lechones que murieron por culpa de la madre (aplastados, mordidos...).
     @Column(name = "lechones_muertos_por_madre")
     private Integer lechonesMuertosPorMadre = 0;
+
+    // Partos que ya tenía antes de registrarla en el sistema.
+    @Column(name = "partos_previos")
+    private Integer partosPrevios = 0;
 
     public boolean estaEnPapelera() {
         return fechaEliminacion != null;

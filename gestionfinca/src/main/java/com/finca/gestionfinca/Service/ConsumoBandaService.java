@@ -92,7 +92,12 @@ public class ConsumoBandaService {
         banda.setCostoTotalAcumulado(costoActualBanda.add(subtotal));
         bandaRepository.save(banda);
 
-        List<LoteLechones> lotesDeBanda = loteRepository.findByBandaId(banda.getId());
+        // Las bandas se reutilizan en cada ciclo: un lote que ya no tiene cerdos no debe recibir costos nuevos.
+        List<LoteLechones> lotesDeBanda = loteRepository.findByBandaId(banda.getId()).stream()
+                .filter(l -> request.loteId() != null
+                        ? l.getId().equals(request.loteId())
+                        : l.getCantidadCerdosActual() != null && l.getCantidadCerdosActual() > 0)
+                .toList();
         if (!lotesDeBanda.isEmpty()) {
             BigDecimal cuotaPorLote = subtotal.divide(BigDecimal.valueOf(lotesDeBanda.size()), 2, RoundingMode.HALF_UP);
 

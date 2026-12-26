@@ -1,6 +1,10 @@
 package com.finca.gestionfinca.Dto;
 
+import com.finca.gestionfinca.Model.CausaMuerte;
+import jakarta.validation.constraints.NotNull;
+
 public record BajaLechonRequestDTO(
-        String serialMadre,
-        Boolean culpaMadre
+        Long lechonId, // solo puede faltar en lotes antiguos sin registro individual
+        @NotNull(message = "Escoge la causa de la muerte")
+        CausaMuerte causa
 ) {}

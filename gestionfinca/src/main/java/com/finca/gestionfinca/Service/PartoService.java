@@ -13,13 +13,17 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class PartoService {
+
+    private static final int DIAS_MISMA_TANDA = 45;
 
     private final PartoRepository partoRepository;
     private final CerdaRepository cerdaRepository;
@@ -44,8 +48,8 @@ public class PartoService {
         }
         List<Inseminacion> historialPrevio = inseminacionRepository.findByCerdaSerialOrderByFechaInseminacionDesc(cerda.getSerial());
         if (!historialPrevio.isEmpty() && request.fechaPartoReal().isBefore(historialPrevio.get(0).getFechaInseminacion())) {
-            throw new IllegalArgumentException("La fecha del parto no puede ser anterior a la inseminación ("
-                    + historialPrevio.get(0).getFechaInseminacion() + ").");
+            throw new IllegalArgumentException("La fecha del parto no puede ser anterior a la inseminación: "
+                    + historialPrevio.get(0).getFechaInseminacion() + ".");
         }
 
         int vivos = request.nacidosVivos() != null ? request.nacidosVivos() : 0;
@@ -84,7 +88,7 @@ public class PartoService {
         int perdidos = muertos + sacrificados;
         if (perdidos >= 3) {
             cerda.setCalidad("BAJA_CALIDAD");
-            cerda.setMotivoBajaCalidad("Parto con " + perdidos + " pérdidas (muertos + sacrificados)");
+            cerda.setMotivoBajaCalidad("Parto con " + perdidos + " pérdidas");
         }
 
         cerda.setEstado(EstadoCerda.LACTANCIA);
@@ -110,10 +114,41 @@ public class PartoService {
 
         Parto partoGuardado = partoRepository.save(parto);
 
-        // Automatización de Lote por Banda
+        LoteLechones loteGuardado = sumarAlLoteDeLaBanda(banda, vivos, request.fechaPartoReal());
+
+        // Guardar cada lechón vivo individualmente en el lote
+        if (crias != null && !crias.isEmpty()) {
+            List<Lechon> nuevosLechones = new ArrayList<>();
+            for (PartoRequestDTO.CriaPartoDTO cria : crias) {
+                String est = cria.estadoNacimiento() != null ? cria.estadoNacimiento().toUpperCase() : "VIVO";
+                if ("VIVO".equals(est)) {
+                    Lechon lechon = new Lechon();
+                    lechon.setLote(loteGuardado);
+                    lechon.setParto(partoGuardado);
+                    lechon.setGenero(cria.genero() != null ? cria.genero().toUpperCase() : "MACHO");
+                    lechon.setPesoActual(cria.peso() != null ? cria.peso() : BigDecimal.ZERO);
+                    lechon.setPesoNacimiento(cria.peso() != null && cria.peso().signum() > 0 ? cria.peso() : null);
+                    lechon.setCerdaActual(cerda);
+                    lechon.setEstado("VIVO");
+                    nuevosLechones.add(lechon);
+                }
+            }
+            if (!nuevosLechones.isEmpty()) {
+                lechonRepository.saveAll(nuevosLechones);
+            }
+        }
+
+        return mapearADTO(partoGuardado);
+    }
+
+    /**
+     * Suma los lechones al lote de la banda, o crea uno, y lo cierra si ya no faltan partos.
+     * Las bandas se reutilizan: un lote cerrado solo recibe más lechones si es de esta misma tanda de partos.
+     */
+    public LoteLechones sumarAlLoteDeLaBanda(Banda banda, int vivos, LocalDate fechaParto) {
         LoteLechones loteAbierto = loteLechonesRepository.findByBandaId(banda.getId()).stream()
-                .filter(l -> !"CERRADO".equalsIgnoreCase(l.getEstado()))
-                .findFirst()
+                .filter(l -> !"CERRADO".equalsIgnoreCase(l.getEstado()) || esDeLaMismaTanda(l, fechaParto))
+                .min(Comparator.comparing(l -> "CERRADO".equalsIgnoreCase(l.getEstado()))) // primero los abiertos
                 .orElse(null);
 
         if (loteAbierto == null) {
@@ -129,19 +164,13 @@ public class PartoService {
             loteAbierto = new LoteLechones();
             loteAbierto.setBanda(banda);
             loteAbierto.setSerialLote("Lote " + (maxLote + 1));
-            loteAbierto.setCorralUbicacion("En Parideras (" + banda.getNombreBanda() + ")");
+            loteAbierto.setCorralUbicacion("En Parideras " + banda.getNombreBanda());
             loteAbierto.setCantidadCerdosActual(vivos);
             loteAbierto.setCostoTotalLote(BigDecimal.ZERO);
             loteAbierto.setCostoPorCerdo(BigDecimal.ZERO);
             loteAbierto.setEstado("ABIERTO");
         } else {
-            int nuevaCantidad = loteAbierto.getCantidadCerdosActual() + vivos;
-            loteAbierto.setCantidadCerdosActual(nuevaCantidad);
-            if (nuevaCantidad > 0 && loteAbierto.getCostoTotalLote() != null) {
-                loteAbierto.setCostoPorCerdo(
-                        loteAbierto.getCostoTotalLote().divide(BigDecimal.valueOf(nuevaCantidad), 2, RoundingMode.HALF_UP)
-                );
-            }
+            cambiarCantidadLote(loteAbierto, vivos);
         }
 
         long cerdasPendientesEnBanda = cerdaRepository.findByBandaIdAndFechaEliminacionIsNull(banda.getId()).stream()
@@ -151,29 +180,24 @@ public class PartoService {
         if (cerdasPendientesEnBanda == 0) {
             loteAbierto.setEstado("CERRADO");
         }
-        LoteLechones loteGuardado = loteLechonesRepository.save(loteAbierto);
+        return loteLechonesRepository.save(loteAbierto);
+    }
 
-        // Guardar cada lechón vivo individualmente en el lote
-        if (crias != null && !crias.isEmpty()) {
-            List<Lechon> nuevosLechones = new ArrayList<>();
-            for (PartoRequestDTO.CriaPartoDTO cria : crias) {
-                String est = cria.estadoNacimiento() != null ? cria.estadoNacimiento().toUpperCase() : "VIVO";
-                if ("VIVO".equals(est)) {
-                    Lechon lechon = new Lechon();
-                    lechon.setLote(loteGuardado);
-                    lechon.setParto(partoGuardado);
-                    lechon.setGenero(cria.genero() != null ? cria.genero().toUpperCase() : "MACHO");
-                    lechon.setPesoActual(cria.peso() != null ? cria.peso() : BigDecimal.ONE);
-                    lechon.setEstado("VIVO");
-                    nuevosLechones.add(lechon);
-                }
-            }
-            if (!nuevosLechones.isEmpty()) {
-                lechonRepository.saveAll(nuevosLechones);
-            }
-        }
+    private boolean esDeLaMismaTanda(LoteLechones lote, LocalDate fechaParto) {
+        return lechonRepository.findByLoteId(lote.getId()).stream()
+                .filter(l -> l.getParto() != null)
+                .anyMatch(l -> Math.abs(ChronoUnit.DAYS.between(l.getParto().getFechaPartoReal(), fechaParto)) <= DIAS_MISMA_TANDA);
+    }
 
-        return mapearADTO(partoGuardado);
+    /** Suma o resta cerdos del lote y recalcula el costo por cerdo. */
+    public void cambiarCantidadLote(LoteLechones lote, int diferencia) {
+        int cantidad = Math.max(0, lote.getCantidadCerdosActual() + diferencia);
+        lote.setCantidadCerdosActual(cantidad);
+        BigDecimal costo = lote.getCostoTotalLote() != null ? lote.getCostoTotalLote() : BigDecimal.ZERO;
+        lote.setCostoPorCerdo(cantidad > 0
+                ? costo.divide(BigDecimal.valueOf(cantidad), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO);
+        loteLechonesRepository.save(lote);
     }
 
     @Transactional(readOnly = true)
@@ -189,8 +213,8 @@ public class PartoService {
         return new PartoResponseDTO(
                 p.getId(),
                 p.getCerda().getSerial(),
-                p.getBanda().getId(),
-                p.getBanda().getNombreBanda(),
+                p.getBanda() != null ? p.getBanda().getId() : null,
+                p.getBanda() != null ? p.getBanda().getNombreBanda() : "Sin banda",
                 p.getFechaPartoReal(),
                 p.getNacidosVivos(),
                 p.getNacidosMuertos(),

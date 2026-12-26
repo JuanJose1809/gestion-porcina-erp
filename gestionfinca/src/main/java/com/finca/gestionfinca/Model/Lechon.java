@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "lechon")
@@ -35,5 +36,29 @@ public class Lechon {
     private BigDecimal pesoActual;
 
     @Column(nullable = false, length = 30)
-    private String estado = "VIVO"; // VIVO, MUERTO_PRE_DESTETE, MUERTO_POST_DESTETE, VENDIDO
+    private String estado = "VIVO"; // VIVO, MUERTO, VENDIDO
+
+    // Los dos pesajes, en gramos. null = no se pesó.
+    @Column(name = "peso_nacimiento", precision = 8, scale = 2)
+    private BigDecimal pesoNacimiento;
+
+    @Column(name = "peso_destete", precision = 8, scale = 2)
+    private BigDecimal pesoDestete;
+
+    // La cerda que lo cría. Empieza siendo la que lo parió y cambia si se traslada.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "cerda_actual_id")
+    private Cerda cerdaActual;
+
+    // null = todavía no se ha destetado
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "destete_id")
+    private Destete destete;
+
+    @Column(name = "causa_muerte", length = 20)
+    @Enumerated(EnumType.STRING)
+    private CausaMuerte causaMuerte;
+
+    @Column(name = "fecha_muerte")
+    private LocalDate fechaMuerte;
 }

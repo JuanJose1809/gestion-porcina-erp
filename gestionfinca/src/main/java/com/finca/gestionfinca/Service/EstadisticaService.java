@@ -1,8 +1,7 @@
 package com.finca.gestionfinca.Service;
 
-import com.finca.gestionfinca.Dto.EstadisticaBandaDTO;
 import com.finca.gestionfinca.Dto.EstadisticaCerdaDTO;
-import com.finca.gestionfinca.Dto.EstadisticaGeneralDTO;
+import com.finca.gestionfinca.Dto.EstadisticaLoteDTO;
 import com.finca.gestionfinca.Exception.ResourceNotFoundException;
 import com.finca.gestionfinca.Model.*;
 import com.finca.gestionfinca.Repository.*;
@@ -12,62 +11,21 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.*;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
 public class EstadisticaService {
 
     private final CerdaRepository cerdaRepository;
-    private final BandaRepository bandaRepository;
     private final InseminacionRepository inseminacionRepository;
     private final PartoRepository partoRepository;
     private final LoteLechonesRepository loteLechonesRepository;
+    private final LechonRepository lechonRepository;
+    private final DesteteRepository desteteRepository;
     private final CerdaService cerdaService;
-
-    @Transactional(readOnly = true)
-    public EstadisticaGeneralDTO obtenerEstadisticasGenerales() {
-        List<Cerda> cerdasActivas = cerdaRepository.findByFechaEliminacionIsNull();
-        List<Banda> todasBandas = bandaRepository.findAll();
-        List<LoteLechones> todosLotes = loteLechonesRepository.findAll();
-        List<Parto> todosPartos = partoRepository.findAll();
-
-        int totalLechonesLotes = todosLotes.stream().mapToInt(LoteLechones::getCantidadCerdosActual).sum();
-        int totalVivos = todosPartos.stream().mapToInt(Parto::getNacidosVivos).sum();
-        int totalBajas = todosPartos.stream().mapToInt(this::bajasDe).sum();
-
-        BigDecimal inversionTotal = todosLotes.stream()
-                .map(l -> l.getCostoTotalLote() != null ? l.getCostoTotalLote() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        // Agrupar partos por cerda una sola vez (antes se recorría la lista completa por cada cerda).
-        Map<Long, List<Parto>> partosPorCerda = todosPartos.stream()
-                .collect(Collectors.groupingBy(p -> p.getCerda().getId()));
-
-        List<EstadisticaBandaDTO> bandasResumen = todasBandas.stream()
-                .map(b -> obtenerEstadisticasBanda(b.getId()))
-                .toList();
-
-        List<EstadisticaBandaDTO.ResumenCerdaBandaDTO> cerdasResumen = cerdasActivas.stream()
-                .map(c -> resumenCerda(c, partosPorCerda.getOrDefault(c.getId(), List.of())))
-                .toList();
-
-        return new EstadisticaGeneralDTO(
-                cerdasActivas.size(),
-                todasBandas.size(),
-                todosLotes.size(),
-                totalLechonesLotes,
-                todosPartos.size(),
-                totalVivos,
-                totalBajas,
-                inversionTotal,
-                dividir(inversionTotal, totalLechonesLotes),
-                bandasResumen,
-                cerdasResumen
-        );
-    }
+    private final DesteteService desteteService;
 
     @Transactional(readOnly = true)
     public EstadisticaCerdaDTO obtenerEstadisticasCerda(String serial) {
@@ -122,6 +80,7 @@ public class EstadisticaService {
                         ins.getEncargado(),
                         ins.getTipoSemen(),
                         ins.getCostoInseminacion(),
+                        ins.getObservaciones() != null ? ins.getObservaciones() : "-",
                         ins.getFechaPartoEstimado(),
                         resultadoInseminacion(ins, partos)
                 ))
@@ -141,7 +100,7 @@ public class EstadisticaService {
 
         return new EstadisticaCerdaDTO(
                 cerda.getSerial(),
-                cerda.getBanda() != null ? cerda.getBanda().getNombreBanda() : "Sin Banda",
+                cerda.getBanda() != null ? cerda.getBanda().getNombreBanda() : "Sin banda",
                 cerda.getUbicacion(),
                 cerda.getEstado().name(),
                 cerda.getCalidad() != null ? cerda.getCalidad() : "BUENA",
@@ -166,58 +125,84 @@ public class EstadisticaService {
                 pesoPromedioGeneral,
                 promedioMuertosPorMadre,
                 listaIns,
-                listaPartos
+                listaPartos,
+                cerda.getPartosPrevios() != null ? cerda.getPartosPrevios() : 0,
+                muertesDeLaMadre(cerda, partos),
+                desteteService.listarPorCerda(cerda)
         );
     }
 
     @Transactional(readOnly = true)
-    public EstadisticaBandaDTO obtenerEstadisticasBanda(Long bandaId) {
-        Banda banda = bandaRepository.findById(bandaId)
-                .orElseThrow(() -> new ResourceNotFoundException("Banda no encontrada: " + bandaId));
+    public EstadisticaLoteDTO obtenerEstadisticasLote(Long loteId) {
+        LoteLechones lote = loteLechonesRepository.findById(loteId)
+                .orElseThrow(() -> new ResourceNotFoundException("Lote no encontrado: " + loteId));
+        List<Lechon> lechones = lechonRepository.findByLoteId(loteId);
 
-        List<Cerda> cerdasBanda = cerdaRepository.findByBandaIdAndFechaEliminacionIsNull(bandaId);
-        List<LoteLechones> lotesBanda = loteLechonesRepository.findByBandaId(bandaId);
-        List<Parto> partosBanda = partoRepository.findByBandaIdOrderByFechaPartoRealDesc(bandaId);
+        Map<String, Integer> nacidos = new TreeMap<>();
+        Map<String, Integer> muertos = new HashMap<>();
+        Map<String, Integer> muertesPorCausa = new LinkedHashMap<>();
+        for (CausaMuerte causa : CausaMuerte.values()) muertesPorCausa.put(causa.name(), 0);
+        for (Lechon l : lechones) {
+            if (l.getParto() == null) continue;
+            String madre = l.getParto().getCerda().getSerial();
+            nacidos.merge(madre, 1, Integer::sum);
+            if ("VIVO".equals(l.getEstado())) continue;
+            muertos.merge(madre, 1, Integer::sum);
+            if (l.getCausaMuerte() != null) muertesPorCausa.merge(l.getCausaMuerte().name(), 1, Integer::sum);
+        }
 
-        int totalCerdosActivos = lotesBanda.stream().mapToInt(LoteLechones::getCantidadCerdosActual).sum();
-        int totalVivosBanda = partosBanda.stream().mapToInt(Parto::getNacidosVivos).sum();
-        int totalBajasBanda = partosBanda.stream().mapToInt(this::bajasDe).sum();
-
-        BigDecimal gastoTotalBanda = lotesBanda.stream()
-                .map(l -> l.getCostoTotalLote() != null ? l.getCostoTotalLote() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        List<EstadisticaBandaDTO.ResumenLoteDTO> resumenLotes = lotesBanda.stream()
-                .map(l -> new EstadisticaBandaDTO.ResumenLoteDTO(
-                        l.getId(),
-                        l.getSerialLote(),
-                        l.getCorralUbicacion(),
-                        l.getCantidadCerdosActual(),
-                        l.getCostoTotalLote(),
-                        l.getCostoPorCerdo()
-                ))
-                .toList();
-
-        Map<Long, List<Parto>> partosPorCerda = partosBanda.stream()
-                .collect(Collectors.groupingBy(p -> p.getCerda().getId()));
-
-        List<EstadisticaBandaDTO.ResumenCerdaBandaDTO> resumenCerdas = cerdasBanda.stream()
-                .map(c -> resumenCerda(c, partosPorCerda.getOrDefault(c.getId(), List.of())))
-                .toList();
-
-        return new EstadisticaBandaDTO(
-                banda.getId(),
-                banda.getNombreBanda(),
-                cerdasBanda.size(),
-                lotesBanda.size(),
-                totalCerdosActivos,
-                totalVivosBanda,
-                totalBajasBanda,
-                gastoTotalBanda,
-                dividir(gastoTotalBanda, totalCerdosActivos),
-                resumenLotes,
-                resumenCerdas
+        return new EstadisticaLoteDTO(
+                lote.getId(),
+                lote.getSerialLote(),
+                lote.getBanda().getNombreBanda(),
+                lote.getCorralUbicacion(),
+                lote.getEstado() != null ? lote.getEstado() : "ABIERTO",
+                lote.getCantidadCerdosActual(),
+                lote.getCostoTotalLote(),
+                lote.getCostoPorCerdo(),
+                pesaje(lechones.stream().map(Lechon::getPesoNacimiento)),
+                pesaje(lechones.stream().map(Lechon::getPesoDestete)),
+                muertesPorCausa,
+                nacidos.entrySet().stream().map(e -> new EstadisticaLoteDTO.MadreDTO(
+                        e.getKey(), e.getValue(), muertos.getOrDefault(e.getKey(), 0))).toList(),
+                desteteRepository.findByLoteIdOrderByFechaDesteteDesc(loteId).stream().map(desteteService::mapear).toList()
         );
+    }
+
+    @Transactional(readOnly = true)
+    public EstadisticaLoteDTO.PesajeDTO pesajeNacimiento(Long loteId) {
+        return pesaje(lechonRepository.findByLoteId(loteId).stream().map(Lechon::getPesoNacimiento));
+    }
+
+    @Transactional(readOnly = true)
+    public EstadisticaLoteDTO.PesajeDTO pesajeDestete(Long loteId) {
+        return pesaje(lechonRepository.findByLoteId(loteId).stream().map(Lechon::getPesoDestete));
+    }
+
+    private EstadisticaLoteDTO.PesajeDTO pesaje(Stream<BigDecimal> pesos) {
+        List<BigDecimal> validos = pesos.filter(Objects::nonNull).toList();
+        BigDecimal total = validos.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new EstadisticaLoteDTO.PesajeDTO(validos.size(), total, dividir(total, validos.size()));
+    }
+
+    /** Muertes que cuentan para esta cerda, por causa. Los accidentes no cuentan. */
+    private Map<String, Integer> muertesDeLaMadre(Cerda cerda, List<Parto> partos) {
+        Set<Lechon> candidatos = new LinkedHashSet<>(lechonRepository.findByCerdaActualId(cerda.getId()));
+        if (!partos.isEmpty()) {
+            candidatos.addAll(lechonRepository.findByPartoIdIn(partos.stream().map(Parto::getId).toList()));
+        }
+        Map<String, Integer> conteo = new LinkedHashMap<>();
+        for (CausaMuerte causa : CausaMuerte.values()) {
+            if (causa.afectaMadre()) conteo.put(causa.name(), 0);
+        }
+        for (Lechon l : candidatos) {
+            if (l.getCausaMuerte() == null || !l.getCausaMuerte().afectaMadre()) continue;
+            Cerda responsable = LechonService.madreResponsable(l);
+            if (responsable != null && responsable.getId().equals(cerda.getId())) {
+                conteo.merge(l.getCausaMuerte().name(), 1, Integer::sum);
+            }
+        }
+        return conteo;
     }
 
     @Transactional
@@ -235,28 +220,12 @@ public class EstadisticaService {
     // AUXILIARES
     // ==========================================
 
-    private EstadisticaBandaDTO.ResumenCerdaBandaDTO resumenCerda(Cerda c, List<Parto> susPartos) {
-        return new EstadisticaBandaDTO.ResumenCerdaBandaDTO(
-                c.getSerial(),
-                c.getEstado().name(),
-                c.getUbicacion(),
-                c.getCalidad() != null ? c.getCalidad() : "BUENA",
-                susPartos.size(),
-                susPartos.stream().mapToInt(Parto::getNacidosVivos).sum(),
-                susPartos.stream().mapToInt(this::bajasDe).sum()
-        );
-    }
-
-    private int bajasDe(Parto p) {
-        return p.getNacidosMuertos() + p.getSacrificados() + p.getMomias();
-    }
-
     private boolean tienePartoPosterior(Inseminacion ins, List<Parto> partos) {
         return partos.stream().anyMatch(p -> !p.getFechaPartoReal().isBefore(ins.getFechaInseminacion()));
     }
 
     private String resultadoInseminacion(Inseminacion ins, List<Parto> partos) {
-        if (Boolean.FALSE.equals(ins.getExitoso())) return "❌ Falló Recelo (Repitió calor)";
+        if (Boolean.FALSE.equals(ins.getExitoso())) return "❌ Fallo";
         return tienePartoPosterior(ins, partos) ? "✅ Parió" : "⏳ En curso";
     }
 

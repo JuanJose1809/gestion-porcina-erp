@@ -42,6 +42,9 @@ public class Inseminacion {
     @Column(name = "recelos_validados")
     private Integer recelosValidados = 0;
 
+    @Column(columnDefinition = "TEXT")
+    private String observaciones;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "cerda_id", nullable = false)
     private Cerda cerda;

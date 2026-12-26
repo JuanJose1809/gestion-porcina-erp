@@ -15,5 +15,7 @@ public record ConsumoBandaRequestDTO(
         @DecimalMin(value = "0.01", message = "La cantidad usada debe ser mayor a cero")
         BigDecimal cantidadUsada,
 
+        Long loteId, // opcional: si viene, todo el costo va a ese lote
+
         String descripcionProceso // Ej: "Vacuna Parvo Día 12" o "Dosis Fluchin Día 5"
 ) {}

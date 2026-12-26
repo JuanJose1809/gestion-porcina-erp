@@ -13,10 +13,13 @@ public record CerdaResponseDTO(
         Long bandaId,
         String nombreBanda,
         LocalDate fechaInicioProducto,
+        LocalDate fechaFinProducto,
         LocalDate fechaInicioCalor,
         Integer recelosValidados,
         LocalDate fechaUltimaInseminacion,  // null si no está inseminada/en gestación
         LocalDate fechaPartoEstimado,       // inseminación + 114 días
         LocalDate fechaEliminacion,         // solo para cerdas en la papelera
+        Integer partosPrevios,              // los que tenía antes de entrar al sistema
+        Integer totalPartos,                // previos + registrados
         LocalDate fechaBorradoDefinitivo    // fechaEliminacion + 15 días
 ) {}

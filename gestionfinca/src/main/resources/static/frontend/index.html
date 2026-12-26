@@ -8,8 +8,8 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body id="app-body">
-<datalist id="dl-corrales-con-parideras"></datalist>
-<datalist id="dl-corrales-solo"></datalist>
+<datalist id="dl-jaulas-con-parideras"></datalist>
+<datalist id="dl-jaulas-solo"></datalist>
 <datalist id="dl-parideras-solo"></datalist>
 <datalist id="dl-seriales-cerdas"></datalist>
 
@@ -19,7 +19,7 @@
         <h2>🐖 Finca ERP</h2>
     </div>
     <nav>
-        <button class="nav-btn" onclick="mostrarSeccion('calendario', this)">📅 Calendario / Horario</button>
+        <button class="nav-btn" onclick="mostrarSeccion('calendario', this)">📅 Calendario</button>
         <button class="nav-btn active" onclick="mostrarSeccion('cerdas', this)">🐖 Cerdas y Bandas</button>
         <button class="nav-btn" onclick="mostrarSeccion('lotes', this)">🐽 Lotes de Lechones</button>
         <button class="nav-btn" onclick="mostrarSeccion('estadisticas', this)">📊 Estadísticas</button>
@@ -39,7 +39,6 @@
         </div>
         <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
             <button id="btn-trasladar-cerda" class="btn-secondary" onclick="abrirModalTrasladoGeneral()">🔄 Trasladar Cerda</button>
-            <button id="btn-crear-banda" class="btn-secondary" onclick="crearBandaAutomatica()">+ Crear Banda</button>
             <button id="btn-accion-principal" class="btn-primary" onclick="abrirModalNuevaCerda()">+ Nueva Cerda</button>
         </div>
     </header>
@@ -51,11 +50,12 @@
                 <button class="btn-secondary" onclick="cambiarMes(-1)">◀ Anterior</button>
                 <h2 id="cal-mes-anio" class="cal-title">NOVIEMBRE 2026</h2>
                 <button class="btn-secondary" onclick="cambiarMes(1)">Siguiente ▶</button>
+                <button class="btn-primary" onclick="window.print()">🖨️ Imprimir</button>
             </div>
             <div class="calendar-filters">
                 <select id="cal-tipo-filtro" onchange="actualizarSelectorCalendario()">
                     <option value="TODAS">Ver: Todas las Bandas, Lotes y Cerdas</option>
-                    <option value="BANDA">Validar por Banda (Promedio)</option>
+                    <option value="BANDA">Validar por Banda, promedio</option>
                     <option value="LOTE">Validar por Lote de Lechones</option>
                     <option value="CERDA">Validar por Cerda Individual</option>
                 </select>
@@ -63,6 +63,7 @@
                 <select id="cal-cerda-select" class="hidden" onchange="renderizarCalendarioMensual()"></select>
             </div>
         </div>
+        <h2 id="cal-titulo-impreso"></h2>
         <div class="calendar-wrapper">
             <div class="calendar-weekdays">
                 <div>Domingo</div><div>Lunes</div><div>Martes</div><div>Miércoles</div><div>Jueves</div><div>Viernes</div><div>Sábado</div>
@@ -86,7 +87,7 @@
                     <select id="filtro-cerda-select" onchange="seleccionarCerdaFiltro(this.value)">
                         <option value="">Todas las Cerdas</option>
                     </select>
-                    <input type="text" id="filtro-serial" list="dl-seriales-cerdas" placeholder="Buscar por serial (ej: marrana 02)..." oninput="aplicarFiltrosCerdas()" autocomplete="off">
+                    <input type="text" id="filtro-serial" list="dl-seriales-cerdas" placeholder="Buscar por serial, ej: marrana 02" oninput="aplicarFiltrosCerdas()" autocomplete="off">
                     <select id="filtro-estado" onchange="aplicarFiltrosCerdas()">
                         <option value="TODOS">Todos los Estados</option>
                         <option value="VACIA">VACÍA</option>
@@ -96,6 +97,7 @@
                         <option value="GESTACION">GESTACIÓN</option>
                         <option value="LACTANCIA">LACTANCIA</option>
                     </select>
+                    <button type="button" id="btn-ver-vacias" class="btn-secondary" onclick="alternarVacias()">Ver solo vacías</button>
                 </div>
                 <div class="filter-bandas-row" id="filtro-bandas"></div>
             </div>
@@ -109,24 +111,19 @@
         <div class="card" style="margin-bottom:1.5rem; border-left-color:#1e6f50;">
             <h3>🐽 Lotes Automáticos por Banda</h3>
             <p style="font-size:0.9rem; color:#4b5563;">
-                Los lotes se crean automáticamente (<strong>Lote 1</strong>, <strong>Lote 2</strong>...) cuando pare la primera cerda de una banda, acumulan los lechones vivos de cada parto y se <strong>cierran automáticamente</strong> cuando todas las cerdas de la banda hayan parido.
+                Los lotes se crean automáticamente cuando pare la primera cerda de una banda, acumulan los lechones vivos de cada parto y se <strong>cierran automáticamente</strong> cuando todas las cerdas de la banda hayan parido.
             </p>
         </div>
         <div id="lista-lotes" class="grid-cards"></div>
     </section>
 
-    <!-- Vista 4: Estadísticas (Por Bandas, Por Lotes y Por Cerda) -->
+    <!-- Vista 4: Estadísticas por lotes y por cerda -->
     <section id="sec-estadisticas" class="hidden">
         <div class="card" style="margin-bottom:1.5rem; border-left-color:#7c3aed;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
                 <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
-                    <button type="button" id="tab-est-bandas" class="btn-primary" onclick="cambiarModoEstadistica('BANDAS')">🏷️ Por Bandas</button>
                     <button type="button" id="tab-est-lotes" class="btn-secondary" onclick="cambiarModoEstadistica('LOTES')">🐽 Por Lotes</button>
                     <button type="button" id="tab-est-cerdas" class="btn-secondary" onclick="cambiarModoEstadistica('CERDAS')">🐖 Por Cerda</button>
-                </div>
-
-                <div id="selector-est-bandas" style="display:flex; gap:0.5rem; flex:1; max-width:420px;">
-                    <select id="est-select-banda" onchange="cargarEstadisticasPorBanda()" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;"></select>
                 </div>
 
                 <div id="selector-est-lotes" class="hidden" style="display:flex; gap:0.5rem; flex:1; max-width:420px;">
@@ -134,7 +131,7 @@
                 </div>
 
                 <div id="selector-est-cerdas" class="hidden" style="display:flex; gap:0.5rem; flex:1; max-width:520px;">
-                    <input type="text" id="est-input-cerda" list="dl-seriales-cerdas" placeholder="Escriba o pegue serial (Ej: MARRANA-01)..." oninput="buscarCerdaEstadisticasPorTexto(this.value)" autocomplete="off" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;">
+                    <input type="text" id="est-input-cerda" list="dl-seriales-cerdas" placeholder="Escriba o pegue serial, ej: MARRANA-01" oninput="buscarCerdaEstadisticasPorTexto(this.value)" autocomplete="off" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;">
                     <select id="est-select-cerda" onchange="cargarEstadisticasPorCerda()" style="flex:1; padding:0.55rem; border:1px solid var(--border); border-radius:6px;"></select>
                 </div>
             </div>
@@ -148,7 +145,7 @@
         <div class="card" style="margin-bottom: 1.5rem; border-left-color: #2563eb;">
             <h3>➕ Agregar Producto al Inventario</h3>
             <form id="form-nuevo-inventario" class="form-inline">
-                <input type="text" id="inv-nombre" placeholder="Nombre (Ej: Semen 337 / Vacuna Parvo)" required>
+                <input type="text" id="inv-nombre" placeholder="Nombre, ej: Semen 337 o Vacuna Parvo" required>
                 <select id="inv-tipo" required>
                     <option value="CONCENTRADO">CONCENTRADO</option>
                     <option value="VACUNA">VACUNA</option>
@@ -162,7 +159,7 @@
                     <option value="DOSIS">DOSIS</option>
                     <option value="ML">ML</option>
                 </select>
-                <input type="number" step="0.01" id="inv-precio" placeholder="Precio Unitario ($)" required>
+                <input type="number" step="0.01" id="inv-precio" placeholder="Precio unitario en pesos" required>
                 <button type="submit" class="btn-primary">Guardar Insumo</button>
             </form>
         </div>
@@ -173,7 +170,7 @@
                 <select id="consumo-bandaId" required><option value="">Seleccione Banda...</option></select>
                 <select id="consumo-inventarioId" required><option value="">Seleccione Producto...</option></select>
                 <input type="number" step="0.01" id="consumo-cantidad" placeholder="Cantidad a usar" required>
-                <input type="text" id="consumo-proceso" placeholder="Proceso (Ej: Vacuna Parvo)">
+                <input type="text" id="consumo-proceso" placeholder="Proceso, ej: Vacuna Parvo">
                 <button type="button" class="btn-secondary" onclick="simularConsumo()">Simular Stock</button>
                 <button type="submit" class="btn-primary">Aplicar Consumo</button>
             </form>
@@ -187,9 +184,9 @@
         <div class="card" style="margin-bottom: 1.5rem;">
             <h3>Registrar Gasto Operativo</h3>
             <form id="form-gasto" class="form-inline">
-                <input type="text" id="gasto-serial" placeholder="Comprobante (Opcional)">
-                <input type="text" id="gasto-descripcion" placeholder="Descripción (Ej: Nómina / Luz)" required>
-                <input type="number" step="0.01" min="0.01" id="gasto-valor" placeholder="Valor ($)" required>
+                <input type="text" id="gasto-serial" placeholder="Comprobante, opcional">
+                <input type="text" id="gasto-descripcion" placeholder="Descripción, ej: Nómina o Luz" required>
+                <input type="number" step="0.01" min="0.01" id="gasto-valor" placeholder="Valor en pesos" required>
                 <input type="date" id="gasto-fecha" required>
                 <button type="submit" id="btn-guardar-gasto" class="btn-primary">Guardar Gasto</button>
                 <button type="button" id="btn-cancelar-edicion-gasto" class="btn-secondary hidden" onclick="cancelarEdicionGasto()">Cancelar edición</button>
@@ -227,8 +224,8 @@
     <div class="modal-content" style="max-width:540px; max-height:90vh; overflow-y:auto;">
         <h3>Registrar Nueva Cerda</h3>
         <form id="form-cerda">
-            <input type="text" id="serial" placeholder="Serial (Ej: MARRANA-03)" required>
-            <input type="text" id="ubicacion" list="dl-corrales-con-parideras" placeholder="Escriba o elija Corral / Paridera libre..." required autocomplete="off">
+            <input type="text" id="serial" placeholder="Serial, ej: MARRANA-03" required>
+            <input type="text" id="ubicacion" list="dl-jaulas-con-parideras" placeholder="Escriba o elija jaula o paridera libre" required autocomplete="off">
             <select id="estado" onchange="actualizarCamposDinamicosNuevaCerda()">
                 <option value="VACIA">VACÍA</option>
                 <option value="CON_PRODUCTO">CON PRODUCTO</option>
@@ -237,14 +234,16 @@
                 <option value="GESTACION">GESTACIÓN</option>
                 <option value="LACTANCIA">LACTANCIA</option>
             </select>
-            <select id="bandaId" required>
-                <option value="">Seleccione una Banda...</option>
-            </select>
+            <select id="bandaId"></select>
+            <label for="nc-partos-previos" style="font-size:0.85rem; font-weight:600;">¿Por cuántos partos ha pasado? No cuentes el que registres aquí.</label>
+            <input type="number" id="nc-partos-previos" min="0" max="30" step="1" placeholder="Ej: 3. Si es primeriza, 0" required>
 
             <!-- Sub-formulario: CON_PRODUCTO -->
             <div id="nc-box-producto" class="hidden" style="display:flex; flex-direction:column; gap:0.5rem; border-top:1px solid var(--border); padding-top:0.6rem;">
                 <label style="font-size:0.85rem; font-weight:600;">Fecha de inicio del producto oral:</label>
                 <input type="date" id="nc-fecha-producto">
+                <label for="nc-fecha-fin-producto" style="font-size:0.85rem; font-weight:600;">Fecha en que se quita el producto:</label>
+                <input type="date" id="nc-fecha-fin-producto">
             </div>
 
             <!-- Sub-formulario: EN_CALOR -->
@@ -267,12 +266,13 @@
                     <option value="337">Semen 337</option>
                     <option value="Materno">Semen Materno</option>
                 </select>
-                <input type="number" id="nc-ins-costo" min="0" step="1" placeholder="Costo de la inseminación ($) (opcional)">
+                <input type="number" id="nc-ins-costo" min="0" step="1" placeholder="Costo de la inseminación en pesos, opcional">
+                <input type="text" id="nc-ins-obs" placeholder="Observación, opcional">
                 <div id="nc-gestacion-recelo-box" class="hidden" style="display:flex; flex-direction:column; gap:0.4rem;">
                     <label style="font-size:0.85rem; font-weight:600;">Recelos ya validados:</label>
                     <select id="nc-recelos-validados">
-                        <option value="1">1 Recelo Validado (Día 19)</option>
-                        <option value="2">2 Recelos Validados (Día 39)</option>
+                        <option value="1">1 recelo validado, día 19</option>
+                        <option value="2">2 recelos validados, día 39</option>
                     </select>
                 </div>
             </div>
@@ -282,9 +282,9 @@
                 <label style="font-size:0.85rem; font-weight:600;">Fecha Real del Parto:</label>
                 <input type="date" id="nc-parto-fecha">
                 <label style="font-size:0.85rem; font-weight:600;">Cantidad Total de Hijos Nacidos:</label>
-                <input type="number" id="nc-parto-total-hijos" min="1" max="30" placeholder="Escriba cantidad de hijos (Ej: 12)" oninput="generarFormulariosCrias('nc-parto-total-hijos', 'nc-parto-crias-container')">
+                <input type="number" id="nc-parto-total-hijos" min="1" max="30" placeholder="Escriba cantidad de hijos, ej: 12" oninput="generarFormulariosCrias('nc-parto-total-hijos', 'nc-parto-crias-container')">
                 <div id="nc-parto-crias-container" style="display:flex; flex-direction:column; gap:0.6rem; max-height:240px; overflow-y:auto;"></div>
-                <input type="text" id="nc-parto-obs" placeholder="Observaciones del parto (Opcional)">
+                <input type="text" id="nc-parto-obs" placeholder="Observación del parto, opcional">
             </div>
 
             <div class="modal-actions">
@@ -295,28 +295,46 @@
     </div>
 </div>
 
+<!-- Modal Editar Cerda (lo llena edicion.js) -->
+<div id="modal-edicion" class="modal hidden">
+    <div class="modal-content edicion-contenido">
+        <h3 id="edicion-titulo">Editar cerda</h3>
+        <div class="edicion-pestanas" role="tablist">
+            <button type="button" role="tab" data-pestana="datos">Datos</button>
+            <button type="button" role="tab" data-pestana="inseminaciones">Inseminaciones</button>
+            <button type="button" role="tab" data-pestana="partos">Partos</button>
+            <button type="button" role="tab" data-pestana="destetes">Destetes</button>
+        </div>
+        <div id="edicion-panel"></div>
+        <div class="modal-actions">
+            <button type="button" class="btn-secondary" onclick="cerrarModal('modal-edicion')">Cerrar</button>
+        </div>
+    </div>
+</div>
+
 <!-- Modal Traslado General de Cerda (desde barra superior) -->
 <div id="modal-traslado-general" class="modal hidden">
     <div class="modal-content">
         <h3>🔄 Trasladar Cerda</h3>
         <form id="form-traslado-general">
             <label style="font-size:0.85rem; font-weight:600;">Seleccione la Cerda:</label>
-            <select id="tg-serial" required></select>
+            <select id="tg-serial" onchange="actualizarAvisoTrasladoBanda()" required></select>
 
             <label style="font-size:0.85rem; font-weight:600;">¿Qué traslado desea realizar?</label>
             <select id="tg-tipo" onchange="toggleCamposTrasladoGeneral()" required>
-                <option value="JAULA">🏠 Traslado de Jaula / Corral</option>
+                <option value="JAULA">🏠 Traslado de jaula</option>
                 <option value="BANDA">🏷️ Traslado de Banda</option>
             </select>
 
             <div id="tg-box-jaula" style="display:flex; flex-direction:column; gap:0.4rem;">
-                <label style="font-size:0.85rem; font-weight:600;">Nueva Jaula / Corral o Paridera libre:</label>
-                <input type="text" id="tg-nueva-jaula" list="dl-corrales-con-parideras" placeholder="Ej: CORRAL 5 o PARIDERA 2..." autocomplete="off">
+                <label style="font-size:0.85rem; font-weight:600;">Nueva jaula o paridera libre:</label>
+                <input type="text" id="tg-nueva-jaula" list="dl-jaulas-con-parideras" placeholder="Ej: JAULA 5 o PARIDERA 2" autocomplete="off">
             </div>
 
             <div id="tg-box-banda" class="hidden" style="display:flex; flex-direction:column; gap:0.4rem;">
                 <label style="font-size:0.85rem; font-weight:600;">Nueva Banda de destino:</label>
                 <select id="tg-nueva-banda"></select>
+                <p id="tg-aviso" class="edicion-nota"></p>
             </div>
 
             <div class="modal-actions">
@@ -336,9 +354,13 @@
             <input type="hidden" id="prod-accion">
             <label id="prod-fecha-label" style="font-size:0.85rem; font-weight:600;">Fecha:</label>
             <input type="date" id="prod-fecha" required>
+            <div id="prod-fin-caja" style="display:flex; flex-direction:column; gap:0.4rem;">
+                <label for="prod-fecha-fin" style="font-size:0.85rem; font-weight:600;">Fecha en que se quita el producto:</label>
+                <input type="date" id="prod-fecha-fin">
+            </div>
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="cerrarModal('modal-producto')">Cancelar</button>
-                <button type="submit" class="btn-primary">Confirmar Fecha</button>
+                <button type="submit" class="btn-primary">Confirmar</button>
             </div>
         </form>
     </div>
@@ -361,7 +383,8 @@
                 <option value="337">Semen 337</option>
                 <option value="Materno">Semen Materno</option>
             </select>
-            <input type="number" id="ins-costo" min="0" step="1" placeholder="Costo de la inseminación ($) (opcional)">
+            <input type="number" id="ins-costo" min="0" step="1" placeholder="Costo de la inseminación en pesos, opcional">
+            <input type="text" id="ins-obs" placeholder="Observación, opcional">
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="cerrarModal('modal-inseminacion')">Cancelar</button>
                 <button type="submit" class="btn-primary">Confirmar Inseminación</button>
@@ -373,16 +396,16 @@
 <!-- Modal Recelo (Recelo 1 y Recelo 2) -->
 <div id="modal-recelo" class="modal hidden">
     <div class="modal-content">
-        <h3 id="recelo-titulo">Validar Recelo 1 (Día 19)</h3>
+        <h3 id="recelo-titulo">Validar Recelo 1, día 19</h3>
         <form id="form-recelo">
             <input type="text" id="recelo-serial" readonly style="background:#f3f4f6;">
             <label style="font-size:0.85rem; font-weight:600;">Resultado del Recelo:</label>
             <select id="recelo-resultado" onchange="toggleSelectorNuevaBandaRecelo()" required>
-                <option value="SI">✅ Quedó Preñada (Continuar Gestación)</option>
-                <option value="NO">❌ No quedó / Repitió Calor (Pasar a VACÍA y cambiar Banda)</option>
+                <option value="SI">✅ Quedó preñada</option>
+                <option value="NO">❌ Fallo</option>
             </select>
             <div id="recelo-cambio-banda-box" class="hidden" style="display:flex; flex-direction:column; gap:0.4rem;">
-                <label style="font-size:0.85rem; font-weight:600;">Seleccione la nueva Banda para esta cerda:</label>
+                <label style="font-size:0.85rem; font-weight:600;">¿A qué banda pasa? También puede quedar sin banda.</label>
                 <select id="recelo-nueva-banda"></select>
             </div>
             <div class="modal-actions">
@@ -396,10 +419,10 @@
 <!-- Modal Traslado a Paridera (Día 110) -->
 <div id="modal-traslado" class="modal hidden">
     <div class="modal-content">
-        <h3>Trasladar Cerda a Paridera (Día 110)</h3>
+        <h3>Trasladar Cerda a Paridera, día 110</h3>
         <form id="form-traslado">
             <input type="text" id="traslado-serial" readonly style="background:#f3f4f6;">
-            <label style="font-size:0.85rem; font-weight:600;">Seleccione o escriba Paridera Libre (1 - 40):</label>
+            <label style="font-size:0.85rem; font-weight:600;">Seleccione o escriba paridera libre, de la 1 a la 40:</label>
             <input type="text" id="traslado-paridera" list="dl-parideras-solo" placeholder="Ej: PARIDERA 1 o escriba 1..." required autocomplete="off">
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="cerrarModal('modal-traslado')">Cancelar</button>
@@ -420,11 +443,11 @@
             <input type="date" id="parto-fecha" required>
 
             <label style="font-size:0.85rem; font-weight:600;">Cantidad Total de Hijos Nacidos:</label>
-            <input type="number" id="parto-total-hijos" min="1" max="30" placeholder="Escriba cantidad de hijos (Ej: 12)" oninput="generarFormulariosCrias('parto-total-hijos', 'parto-crias-container')" required>
+            <input type="number" id="parto-total-hijos" min="1" max="30" placeholder="Escriba cantidad de hijos, ej: 12" oninput="generarFormulariosCrias('parto-total-hijos', 'parto-crias-container')" required>
 
             <div id="parto-crias-container" style="display:flex; flex-direction:column; gap:0.6rem; max-height:320px; overflow-y:auto; padding-right:0.2rem;"></div>
 
-            <input type="text" id="parto-obs" placeholder="Observaciones (Opcional)">
+            <input type="text" id="parto-obs" placeholder="Observación, opcional">
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="cerrarModal('modal-parto')">Cancelar</button>
                 <button type="submit" class="btn-primary">Confirmar Parto y Guardar Crías</button>
@@ -435,27 +458,51 @@
 
 <!-- Modal Destete -->
 <div id="modal-destete" class="modal hidden">
-    <div class="modal-content">
-        <h3>Destetar Cerda y Asignar Corral</h3>
+    <div class="modal-content edicion-contenido">
+        <h3>🐽 Destetar y pesar</h3>
         <form id="form-destete">
-            <input type="text" id="destete-serial" readonly style="background:#f3f4f6;">
-            <label style="font-size:0.85rem; font-weight:600;">Seleccione o escriba Corral Libre para la Madre:</label>
-            <input type="text" id="destete-corral" list="dl-corrales-solo" placeholder="Ej: CORRAL 2 o escriba 2..." required autocomplete="off">
+            <input type="text" id="destete-serial" readonly style="background:#f3f4f6;" aria-label="Cerda">
+            <div class="edicion-dos">
+                <label class="edicion-campo">Fecha del destete<input type="date" id="destete-fecha" required></label>
+                <label class="edicion-campo">Jaula para la madre<input type="text" id="destete-jaula" list="dl-jaulas-solo" placeholder="Ej: JAULA 2" required autocomplete="off"></label>
+            </div>
+            <p class="edicion-nota"><strong>Peso de cada cerdo en kilos</strong></p>
+            <div id="destete-pesos" class="lista-pesos"></div>
+            <p id="destete-resumen" class="destete-resumen"></p>
+            <label class="edicion-campo">Observación, opcional<input type="text" id="destete-obs"></label>
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="cerrarModal('modal-destete')">Cancelar</button>
-                <button type="submit" class="btn-primary">Confirmar Destete</button>
+                <button type="submit" class="btn-primary">Guardar destete</button>
             </div>
         </form>
     </div>
 </div>
 
-<!-- Modal Aplicar Cuido / Proceso a Lote (Banda) -->
+<!-- Modal Traslado de cerdos entre cerdas -->
+<div id="modal-traslado-lechones" class="modal hidden">
+    <div class="modal-content edicion-contenido">
+        <h3>🔄 Trasladar cerdos · <span id="tl-lote"></span></h3>
+        <form id="form-traslado-lechones">
+            <label class="edicion-campo">Cerda de donde salen<select id="tl-origen"></select></label>
+            <p class="edicion-nota"><strong>Escoge los cerdos</strong></p>
+            <div id="tl-cerdos" class="lista-pesos"></div>
+            <label class="edicion-campo">Cerda que los recibe<select id="tl-destino" required></select></label>
+            <div class="modal-actions">
+                <button type="button" class="btn-secondary" onclick="cerrarModal('modal-traslado-lechones')">Cancelar</button>
+                <button type="submit" class="btn-primary">Trasladar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal Aplicar Cuido / Proceso a Lote -->
 <div id="modal-cuido-lote" class="modal hidden">
     <div class="modal-content">
         <h3>Aplicar Cuido / Proceso al Lote</h3>
         <form id="form-cuido-lote">
             <input type="text" id="cuido-lote-info" readonly style="background:#f3f4f6;">
             <input type="hidden" id="cuido-bandaId">
+            <input type="hidden" id="cuido-loteId">
             <label style="font-size:0.85rem; font-weight:600;">Etapa / Proceso del Lote:</label>
             <select id="cuido-proceso" required>
                 <option value="Día 1: Aplicación DHA">Día 1: Aplicación DHA</option>
@@ -479,23 +526,28 @@
 <!-- Modal Registrar Baja de Lechón en Lote -->
 <div id="modal-baja-lechon" class="modal hidden">
     <div class="modal-content">
-        <h3>➖ Registrar Baja de Lechón en Lote</h3>
+        <h3>➖ Registrar muerte de un cerdo</h3>
         <form id="form-baja-lechon">
             <input type="hidden" id="baja-lote-id">
             <input type="text" id="baja-lote-info" readonly style="background:#f3f4f6;">
 
-            <label style="font-size:0.85rem; font-weight:600;">¿A qué madre pertenecía este lechón?</label>
-            <select id="baja-madre-serial" required></select>
+            <div id="baja-lechon-caja" class="edicion-campo">
+                <label for="baja-lechon">¿Cuál cerdo murió?</label>
+                <select id="baja-lechon"></select>
+            </div>
 
-            <label style="font-size:0.85rem; font-weight:600;">¿La muerte fue culpa de la madre? (Ej: aplastado, agresividad)</label>
-            <select id="baja-culpa-madre" required>
-                <option value="true">⚠️ SÍ, fue culpa de la madre (Penaliza puntaje maternal)</option>
-                <option value="false">🩺 NO, fue enfermedad / manejo / accidente externo</option>
-            </select>
+            <fieldset class="causas">
+                <legend>Causa de la muerte</legend>
+                <label><input type="radio" name="causa" value="ENFERMEDAD" required> Enfermedad</label>
+                <label><input type="radio" name="causa" value="APLASTAMIENTO"> Aplastamiento</label>
+                <label><input type="radio" name="causa" value="DEFORME"> Deforme</label>
+                <label><input type="radio" name="causa" value="ACCIDENTE"> Accidente</label>
+            </fieldset>
+            <p class="edicion-nota">Todas cuentan en las estadísticas de la madre, menos el accidente.</p>
 
             <div class="modal-actions">
                 <button type="button" class="btn-secondary" onclick="cerrarModal('modal-baja-lechon')">Cancelar</button>
-                <button type="submit" class="btn-danger" style="margin-top:0;">Confirmar Baja</button>
+                <button type="submit" class="btn-danger" style="margin-top:0;">Registrar muerte</button>
             </div>
         </form>
     </div>
@@ -503,5 +555,7 @@
 
 <script src="dialogos.js"></script>
 <script src="app.js"></script>
+<script src="lechones.js"></script>
+<script src="edicion.js"></script>
 </body>
 </html>
