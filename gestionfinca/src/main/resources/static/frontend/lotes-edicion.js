@@ -39,18 +39,30 @@
             ? "Quitar es para un cerdo que se registró por error: también se descuenta del parto. Si murió, cámbiale el estado."
             : "Escoge una cerda para ver y corregir los cerdos de su parto.";
 
-        caja.innerHTML = !cerda ? "" : lechones.filter(l => madreDe(l) === cerda).map(l => {
+        const delParto = cerda ? lechones.filter(l => madreDe(l) === cerda) : [];
+        document.getElementById("el-titulo-lista").classList.toggle("hidden", !cerda);
+        document.getElementById("el-conteo").textContent =
+            delParto.length === 1 ? "1 cerdo" : `${delParto.length} cerdos`;
+
+        if (!cerda) {
+            caja.innerHTML = `<p class="panel-vacio"><span class="panel-vacio-icono">🐖</span>
+                Arriba, escoge la cerda que parió para ver sus cerdos.</p>`;
+            return;
+        }
+
+        caja.innerHTML = delParto.map(l => {
             const opcion = (v, t, actual) => `<option value="${v}" ${v === actual ? "selected" : ""}>${t}</option>`;
             const estados = [["VIVO", "Vivo"], ...Object.entries(CAUSAS_MUERTE).map(([v, t]) => [v, `Murió: ${t.toLowerCase()}`])];
             if (l.estado === "SIN_CAUSA") estados.push(["SIN_CAUSA", "Murió, sin causa"]);
             const generos = [["MACHO", "Macho"], ["HEMBRA", "Hembra"]];
             if (l.genero === "SIN_DATO") generos.unshift(["SIN_DATO", "Sin dato"]);
-            const conOtra = l.serialActual && l.serialActual !== l.serialMadre ? ` · lo cría ${esc(l.serialActual)}` : "";
+            const conOtra = l.serialActual && l.serialActual !== l.serialMadre
+                ? `<span class="cerdo-cria">lo cría ${esc(l.serialActual)}</span>` : "";
             return `
-                <div class="fila-cerdo" data-id="${l.id}">
+                <div class="fila-cerdo ${l.estado === "VIVO" ? "" : "muerto"}" data-id="${l.id}">
                     <div class="fila-cerdo-titulo">
-                        <span><strong>Cerdo ${l.numero || l.id}</strong>${conOtra}</span>
-                        <button type="button" class="btn-delete-icon" data-quitar>Quitar</button>
+                        <span class="fila-cerdo-nombre"><span class="cerdo-numero">${l.numero || l.id}</span>${conOtra}</span>
+                        <button type="button" class="btn-quitar" data-quitar>Quitar</button>
                     </div>
                     <div class="fila-cerdo-campos">
                         <label class="edicion-campo">Sexo<select name="genero">${generos.map(([v, t]) => opcion(v, t, l.genero)).join("")}</select></label>
@@ -75,10 +87,14 @@
         if (await puedeDescartar()) mostrarCerda(nueva);
         else selCerda.value = cerdaMostrada;
     });
-    document.getElementById("el-cancelar").addEventListener("click", async () => {
-        if (await puedeDescartar()) cerrarModal("modal-editar-lote");
-    });
+    const cerrar = async () => { if (await puedeDescartar()) cerrarModal("modal-editar-lote"); };
+    document.getElementById("el-cancelar").addEventListener("click", cerrar);
+    document.getElementById("el-cerrar").addEventListener("click", cerrar);
     caja.addEventListener("input", () => { sinGuardar = true; });
+    caja.addEventListener("change", (e) => {
+        if (e.target.name !== "estado") return; // el color avisa cuáles quedaron como muertos
+        e.target.closest(".fila-cerdo").classList.toggle("muerto", e.target.value !== "VIVO");
+    });
     caja.addEventListener("click", (e) => {
         const boton = e.target.closest("[data-quitar]");
         if (!boton) return;

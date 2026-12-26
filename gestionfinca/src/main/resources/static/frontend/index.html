@@ -484,14 +484,27 @@
 
 <!-- Modal Editar lote: los cerdos de una cerda a la vez -->
 <div id="modal-editar-lote" class="modal hidden">
-    <div class="modal-content edicion-contenido">
-        <h3>✏️ Editar <span id="el-lote"></span></h3>
+    <div class="modal-content edicion-contenido modal-panel">
+        <div class="panel-encabezado">
+            <div>
+                <h3 class="panel-titulo">Editar <span id="el-lote"></span></h3>
+                <p class="panel-sub">Corrige la ubicación del lote y los datos de cada cerdo.</p>
+            </div>
+            <button type="button" class="panel-cerrar" id="el-cerrar" aria-label="Cerrar">&times;</button>
+        </div>
         <form id="form-editar-lote">
-            <label class="edicion-campo">Ubicación<input type="text" id="el-ubicacion" list="dl-jaulas-con-parideras" autocomplete="off" required></label>
-            <label class="edicion-campo">Cerda que los parió<select id="el-cerda"></select></label>
-            <p id="el-nota" class="edicion-nota"></p>
-            <div id="el-cerdos" class="lista-pesos"></div>
-            <div class="modal-actions">
+            <div class="panel-cuerpo">
+                <div class="edicion-dos">
+                    <label class="edicion-campo">Ubicación<input type="text" id="el-ubicacion" list="dl-jaulas-con-parideras" autocomplete="off" required></label>
+                    <label class="edicion-campo">Cerda que los parió<select id="el-cerda"></select></label>
+                </div>
+                <p id="el-nota" class="edicion-nota"></p>
+                <div class="panel-lista-titulo hidden" id="el-titulo-lista">
+                    <strong>Cerdos del parto</strong><span id="el-conteo" class="panel-conteo"></span>
+                </div>
+                <div id="el-cerdos" class="lista-cerdos"></div>
+            </div>
+            <div class="panel-pie">
                 <button type="button" class="btn-secondary" id="el-cancelar">Cancelar</button>
                 <button type="submit" class="btn-primary">Guardar cambios</button>
             </div>

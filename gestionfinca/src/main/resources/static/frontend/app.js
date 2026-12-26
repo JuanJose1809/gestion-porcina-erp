@@ -486,8 +486,8 @@ function renderizarCerdas(lista) {
                 <div class="card-header-flex">
                     <h3>${esc(c.serial)}</h3>
                     <div class="card-acciones">
-                        <button class="btn-edit-icon" onclick="abrirEdicionCerda('${c.serial}')" title="Cambiar datos, estado, inseminaciones y partos">✏️ Editar</button>
-                        <button class="btn-delete-icon" onclick="eliminarCerda('${c.serial}')" title="Enviar a la papelera">🗑️ Eliminar</button>
+                        <button class="btn-accion btn-edit-icon" onclick="abrirEdicionCerda('${c.serial}')" title="Cambiar datos, estado, inseminaciones y partos"><span class="icono">✏️</span>Editar</button>
+                        <button class="btn-accion btn-delete-icon" onclick="eliminarCerda('${c.serial}')" title="Enviar a la papelera"><span class="icono">🗑️</span>Eliminar</button>
                     </div>
                 </div>
                 <p><strong>Ubicación:</strong> ${esc(c.ubicacion)}</p>
@@ -1105,9 +1105,9 @@ async function cargarLotes() {
                         <h3>${l.serialLote}</h3>
                         <span class="badge" style="${badgeColor}">${estadoLote === "CERRADO" ? "🔒 CERRADO" : "🟢 ABIERTO"}</span>
                     </div>
-                    <div class="card-acciones" style="justify-content:flex-start; margin-bottom:0.5rem;">
-                        <button class="btn-edit-icon" onclick="abrirEdicionLote(${l.id})">✏️ Editar</button>
-                        <button class="btn-delete-icon" onclick="eliminarLote(${l.id})">🗑️ Eliminar</button>
+                    <div class="card-acciones card-toolbar">
+                        <button class="btn-accion btn-edit-icon" onclick="abrirEdicionLote(${l.id})" title="Corregir ubicación y datos de los cerdos"><span class="icono">✏️</span>Editar</button>
+                        <button class="btn-accion btn-delete-icon" onclick="eliminarLote(${l.id})" title="Enviar a la papelera"><span class="icono">🗑️</span>Eliminar</button>
                     </div>
                     <p><strong>Banda Origen:</strong> ${l.nombreBanda}</p>
                     <p><strong>Ubicación:</strong> ${l.ubicacion}</p>

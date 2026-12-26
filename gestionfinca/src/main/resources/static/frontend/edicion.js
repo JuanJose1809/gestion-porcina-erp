@@ -159,8 +159,8 @@
                 <div class="edicion-fila">
                     <div><strong>${esc(f.titulo)}</strong><p>${esc(f.detalle)}</p></div>
                     <div class="edicion-fila-botones">
-                        <button type="button" class="btn-edit-icon" data-editar="${f.id}">Editar</button>
-                        <button type="button" class="btn-delete-icon" data-borrar="${f.id}">Borrar</button>
+                        <button type="button" class="btn-accion btn-edit-icon" data-editar="${f.id}">Editar</button>
+                        <button type="button" class="btn-accion btn-delete-icon" data-borrar="${f.id}">Borrar</button>
                     </div>
                 </div>`).join("")}
             ${editandoId === null ? (textoAgregar
